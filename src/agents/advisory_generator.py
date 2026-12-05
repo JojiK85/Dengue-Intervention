@@ -42,7 +42,8 @@ class CitizenCommunicationAgent:
         elif snap.risk_score >= 0.65:
             status_en = (
                 f"Preventive health notice for {ward_en}: higher mosquito breeding risk observed "
-                f"(Breteau Index {snap.breteau_index:.0f}). Municipal teams are carrying out {recommended_action.replace('_', ' ')}."
+                f"(Breteau Index {snap.breteau_index:.0f}). The proposed municipal action is "
+                f"to {recommended_action.replace('_', ' ')}."
             )
         else:
             status_en = (

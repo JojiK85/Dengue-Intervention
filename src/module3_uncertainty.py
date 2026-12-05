@@ -294,11 +294,9 @@ class ZoneRiskEstimator:
             "estimated_true_cases": est_true_cases
         }
 
-    def evaluate_city_surveillance(self, city_state: CityState, output_dir: Optional[Path] = None) -> pd.DataFrame:
-        if output_dir is None:
-            output_dir = get_outputs_dir() / "tables"
-        output_dir.mkdir(parents=True, exist_ok=True)
-
+    def evaluate_city_surveillance(
+        self, city_state: CityState, output_dir: Optional[Path] = None, *, save_artifacts: bool = True
+    ) -> pd.DataFrame:
         records = []
         for zid, snap in city_state.zone_snapshots.items():
             zone_row = city_state.zones[city_state.zones["zone_id"] == zid] if not city_state.zones.empty else pd.DataFrame()
@@ -331,8 +329,10 @@ class ZoneRiskEstimator:
             })
 
         df = pd.DataFrame(records)
-        csv_path = output_dir / "zone_posterior_risks.csv"
-        df.to_csv(csv_path, index=False)
+        if save_artifacts:
+            output_dir = output_dir or get_outputs_dir() / "tables"
+            output_dir.mkdir(parents=True, exist_ok=True)
+            df.to_csv(output_dir / "zone_posterior_risks.csv", index=False)
         return df
 
     def demonstrate_dynamic_belief_updating(self, output_dir: Optional[Path] = None) -> pd.DataFrame:

@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 from typing import Dict, List, Optional
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 import urllib.request
 
 from src.city_state import CityState
@@ -20,6 +22,7 @@ from .specialist_agents import (
 )
 
 PRIORITY_RANK = {"HIGH": 3, "MEDIUM": 2, "LOW": 1}
+DEFAULT_GEMINI_MODEL = "gemini-3.6-flash"
 
 
 @dataclass
@@ -31,6 +34,7 @@ class DailyMultiAgentPlan:
     ward_decisions: Dict[str, Dict[str, object]] = field(default_factory=dict)
     advisories: Dict[str, Dict[str, str]] = field(default_factory=dict)
     executive_brief: str = ""
+    gemini_status: Optional[str] = None
 
 
 class CoordinatorAgent:
@@ -44,29 +48,40 @@ class CoordinatorAgent:
         self.public_health_agent = PublicHealthAgent()
         self.comms_agent = CitizenCommunicationAgent()
 
-    def _load_gemini_api_key(self) -> Optional[str]:
-        """Read GEMINI_API_KEY from environment or local untracked .env file."""
-        key = os.getenv("GEMINI_API_KEY")
-        if key:
-            return key.strip()
-        for base in (Path.cwd(), Path(__file__).resolve().parents[2]):
+    def _gemini_setting(self, name: str) -> Optional[str]:
+        value = os.getenv(name)
+        if value and value.strip():
+            return value.strip()
+        root = Path(__file__).resolve().parents[2]
+        for base in dict.fromkeys((Path.cwd(), root)):
             env_file = base / ".env"
             if env_file.is_file():
-                for line in env_file.read_text(encoding="utf-8").splitlines():
-                    line = line.strip()
-                    if line.startswith("GEMINI_API_KEY="):
-                        val = line.split("=", 1)[1].strip().strip('"').strip("'")
-                        if val and val != "your_gemini_api_key_here":
-                            return val
+                for line in env_file.read_text(encoding="utf-8-sig").splitlines():
+                    key, separator, value = line.strip().partition("=")
+                    if separator and key.strip() == name:
+                        return value.strip().strip('"').strip("'")
         return None
 
-    def _optional_gemini_refine(self, summary_prompt: str) -> Optional[str]:
-        """Optional Gemini API phrasing hook; returns None when offline or unconfigured."""
+    def _load_gemini_api_key(self) -> Optional[str]:
+        key = self._gemini_setting("GEMINI_API_KEY")
+        return None if key in ("your_gemini_api_key_here", "your_gemini_api_key") else key
+
+    def gemini_model(self) -> str:
+        model = self._gemini_setting("GEMINI_MODEL")
+        if not model or model in {"gemini-2.0-flash", "gemini-2.0-flash-001"}:
+            return DEFAULT_GEMINI_MODEL
+        return model
+
+    def refine_brief(self, summary_prompt: str) -> tuple[Optional[str], str]:
+        """Return generated text and a provider status safe to show in the dashboard."""
         api_key = self._load_gemini_api_key()
         if not api_key:
-            return None
-        model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            return None, "key_missing"
+        model = self.gemini_model()
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model, safe='')}:generateContent"
+        generation_config = {"maxOutputTokens": 1024}
+        if model == DEFAULT_GEMINI_MODEL:
+            generation_config["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
         payload = json.dumps({
             "contents": [{
                 "parts": [{
@@ -76,20 +91,33 @@ class CoordinatorAgent:
                     )
                 }]
             }],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 180},
+            "generationConfig": generation_config,
         }).encode("utf-8")
         req = urllib.request.Request(
             url,
             data=payload,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=30) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-                return data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        except Exception:
-            return None
+            candidate = data["candidates"][0]
+            if candidate.get("finishReason", "STOP") != "STOP":
+                return None, "invalid_response"
+            parts = candidate["content"]["parts"]
+            text = " ".join(part.get("text", "") for part in parts if not part.get("thought")).strip()
+            return (text, "ok") if text else (None, "invalid_response")
+        except HTTPError as exc:
+            public_status = {
+                400: "request_rejected", 401: "access_denied", 403: "access_denied",
+                404: "model_unavailable", 429: "rate_limited",
+            }
+            return None, public_status.get(exc.code, "provider_error")
+        except (TimeoutError, URLError):
+            return None, "connection_error"
+        except (KeyError, IndexError, TypeError, ValueError):
+            return None, "invalid_response"
 
     def coordinate_day(
         self,
@@ -99,6 +127,7 @@ class CoordinatorAgent:
         critical_path: List[str],
         rl_recommendations: Dict[str, Dict[str, object]],
         raw_reports: Optional[List[str]] = None,
+        use_gemini: bool = True,
     ) -> DailyMultiAgentPlan:
         parsed_reports: List[ParsedFieldReport] = []
         for text in raw_reports or []:
@@ -145,7 +174,7 @@ class CoordinatorAgent:
             f"({', '.join(high_wards) if high_wards else 'None'}); "
             f"{len(parsed_reports)} field report(s) audited."
         )
-        gemini_brief = self._optional_gemini_refine(det_brief)
+        gemini_brief, gemini_status = self.refine_brief(det_brief) if use_gemini else (None, "disabled")
         engine_mode = "gemini_refined" if gemini_brief else "deterministic_grounded"
 
         return DailyMultiAgentPlan(
@@ -156,4 +185,5 @@ class CoordinatorAgent:
             ward_decisions=ward_decisions,
             advisories=advisories,
             executive_brief=gemini_brief or det_brief,
+            gemini_status=gemini_status,
         )

@@ -1,4 +1,4 @@
-# Adaptive Dengue Surveillance & Intervention Coordinator (`final_project/`)
+# Adaptive Dengue Surveillance & Intervention Coordinator
 
 **Course:** CS4L002 Artificial Intelligence — IIT Bhubaneswar (Group 9)
 
@@ -12,21 +12,34 @@
 - `src/rl/` — Module 4: `dengue_env.py`, `q_learning.py`, `rl_baselines.py`
 - `src/agents/` — Module 5: `field_parser.py`, `specialist_agents.py`, `advisory_generator.py`, `multi_agent_coordinator.py`
 - `src/coordinator.py`, `src/scenario_runner.py`, `src/visualizer.py` — Integrated 5-module coordinator, 8 stress scenarios, 8 plots
-- `ui/` — Streamlit dashboard (`app.py`, `page_overview.py`, `page_ai_modules.py`, `page_scenarios_agents.py`)
+- `web/`, `src/dashboard_api.py` — React dashboard and its local FastAPI backend
+- `ui/` — Legacy Streamlit dashboard
 - `tests/` — `test_all.py` (24 tests, Modules 1–3) + `test_rl_and_agents.py` (5 tests, Modules 4–5)
 
-## Zero-Credential Execution & Optional Gemini API Hook
+## Run the React dashboard
 
-Module 5 runs **100% deterministically with zero API keys** by default (`engine_mode = "deterministic_grounded"`). If you want optional LLM executive brief refinement using Google Gemini, set:
+From the repository root with Python 3.10+ and Node.js 20.19+ or 22.12+:
 
 ```powershell
-$env:GEMINI_API_KEY = "your_gemini_api_key"
+python -m pip install -r requirements.txt
+npm --prefix ./web ci
+npm --prefix ./web run build
+python -m uvicorn src.dashboard_api:app --host 127.0.0.1 --port 8000
 ```
 
-## Commands
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Select a scenario preset or enter ward observations and resource limits, then click **Run simulation**. The five module views show the route and allocation, critical-path schedule, Bayesian posterior, RL recommendation, and agent decisions for that run. The presets exercise the assignment's eight scenario types interactively.
+
+For hot reload, run the same Python server and use `npm --prefix ./web run dev` in another terminal. Open the address Vite prints.
+
+## Verify Gemini
+
+Put `GEMINI_API_KEY` in the root `.env` or the backend process environment. The backend reads `GEMINI_MODEL` from the same sources and defaults to `gemini-3.6-flash`. Existing `gemini-2.0-flash` settings resolve to the new default.
+
+Open **05 Generative AI**, then select **Check Gemini**. The backend requests a brief using fixed synthetic facts and reports whether Google returned text. To use Gemini for a simulation, open **Field report and model settings**, enable **Use Gemini for the executive brief**, and run again. Gemini receives the aggregate brief facts. The field report, agent decisions, and advisory stay in the rule-based path. Failed Gemini requests use the rule-based brief and show the provider status.
+
+## Backend commands
 
 ```powershell
-python -m pytest final_project/tests -o pythonpath=final_project -v
-python final_project/main.py --all
-streamlit run final_project/ui/app.py
+python -m pytest -q
+python main.py --all
 ```
