@@ -47,7 +47,7 @@ def generate_deterministic_sitrep(
         snap = city_state.zone_snapshots[zid]
         sitrep_lines.extend([
             f"**Ward {zid} (Alert {snap.alert_level}, True Risk {snap.risk_score:.2f}, Confidence {snap.confidence_score:.2f}):**",
-            f"  - Vector Control Directive: Immediate adulticide spraying and source reduction authorized.",
+            f"  - Vector Control Recommendation: Review the intervention plan and current conditions before approval.",
             f"  - Clinical Guidance: Mobilize triage beds at nearest referral facility; distribute diagnostic kits.",
             f"  - Citizen Advisory: Empty stagnant water coolers and overhead containers within 48 hours."
         ])
@@ -58,7 +58,7 @@ def generate_deterministic_sitrep(
         for zid in underreported:
             sitrep_lines.append(
                 f"  - Ward {zid} exhibits low clinic reporting despite high Breteau larval index. "
-                f"Active door-to-door fever screening squads dispatched to prevent unobserved contagion."
+                f"Consider field verification with the local public-health team."
             )
 
     sitrep_lines.append("---")
@@ -99,6 +99,10 @@ class AdaptiveDengueCoordinator:
         weather_override: Optional[Dict[str, float]] = None,
         resource_override: Optional[Dict[str, int]] = None,
         raw_reports: Optional[List[str]] = None,
+        *,
+        ward_overrides: Optional[Dict[str, Dict[str, float]]] = None,
+        use_gemini: bool = True,
+        save_artifacts: bool = True,
     ) -> Dict[str, Any]:
         self.city_state.current_day = day
         logger.info(f"=== Commencing Decision Pipeline for Day {day:02d} ===")
@@ -122,7 +126,15 @@ class AdaptiveDengueCoordinator:
                 if "temp_c" in weather_override:
                     snap.temp_c = weather_override["temp_c"]
 
-        self.risk_estimator.evaluate_city_surveillance(self.city_state)
+        for zid, observations in (ward_overrides or {}).items():
+            snap = self.city_state.zone_snapshots[zid]
+            snap.confirmed_cases = observations.get("confirmed_cases", snap.confirmed_cases)
+            snap.breteau_index = observations.get("breteau_index", snap.breteau_index)
+            snap.rainfall_mm = observations.get("rainfall_mm", snap.rainfall_mm)
+            if "bed_occupancy_pct" in observations:
+                snap.beds_occupied = round(snap.beds_capacity * observations["bed_occupancy_pct"] / 100)
+
+        posterior = self.risk_estimator.evaluate_city_surveillance(self.city_state, save_artifacts=save_artifacts)
         zone_risks = {zid: snap.alert_level for zid, snap in self.city_state.zone_snapshots.items()}
 
         avail_teams = resource_override.get("teams", 5) if resource_override else 5
@@ -180,6 +192,7 @@ class AdaptiveDengueCoordinator:
             critical_path=critical_path,
             rl_recommendations=rl_recommendations,
             raw_reports=raw_reports,
+            use_gemini=use_gemini,
         )
 
         sitrep_text = generate_deterministic_sitrep(self.city_state, day, csp_result.status, critical_path)
@@ -201,6 +214,26 @@ class AdaptiveDengueCoordinator:
             "advisories": ma_plan.advisories,
             "sitrep": sitrep_text,
         }
+
+        if not save_artifacts:
+            return {
+                **daily_summary,
+                "gemini_status": ma_plan.gemini_status,
+                "allocations": csp_result.allocation,
+                "planning_tasks": [task.to_dict() for task in cpm_tasks],
+                "posteriors": posterior.to_dict(orient="records"),
+                "specialist_recommendations": [
+                    {"agent": rec.agent_name, "ward": rec.ward_id, "action": rec.recommended_action,
+                     "priority": rec.priority, "rationale": rec.rationale, "provenance": rec.provenance_tags}
+                    for rec in ma_plan.recommendations
+                ],
+                "field_reports": [
+                    {"ward": report.ward_id, "breeding_sites": report.breeding_sites,
+                     "symptoms": report.symptom_mentions, "credibility": report.credibility_score,
+                     "flags": report.contradiction_flags, "needs_verification": report.needs_verification}
+                    for report in ma_plan.parsed_reports
+                ],
+            }
 
         log_dir = get_outputs_dir() / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
