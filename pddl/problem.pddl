@@ -15,9 +15,9 @@
 
   (:goal
     (and
-      (transmission-contained ZONE_CENTRAL)
-    (transmission-contained ZONE_NORTH)
-    (transmission-contained ZONE_SOUTH)
+      (follow-up-recorded ZONE_CENTRAL)
+    (follow-up-recorded ZONE_NORTH)
+    (follow-up-recorded ZONE_SOUTH)
     )
   )
 )

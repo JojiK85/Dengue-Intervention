@@ -12,6 +12,8 @@ import { cn } from '@/lib/utils'
 
 interface PlanningCpmViewProps {
   topology: CityTopology
+  ward: string
+  initialWeather: 'Clear' | 'Rain'
 }
 
 const DISRUPTIONS = [
@@ -22,18 +24,18 @@ const DISRUPTIONS = [
   { value: 'weak_efficacy', label: 'Follow-up Breteau > 20 (Weak Efficacy)' },
 ]
 
-export function PlanningCpmView({ topology }: PlanningCpmViewProps) {
-  const [selectedZones, setSelectedZones] = useState<string[]>(['ZONE_NORTH', 'ZONE_SLUM_LAKE'])
-  const [weather, setWeather] = useState<'Clear' | 'Rain'>('Clear')
-  const [disruptionType, setDisruptionType] = useState<string>('heavy_rainfall')
+export function PlanningCpmView({ topology, ward, initialWeather }: PlanningCpmViewProps) {
+  const [selectedZones, setSelectedZones] = useState<string[]>([ward])
+  const [weather, setWeather] = useState<'Clear' | 'Rain'>(initialWeather)
+  const [disruptionType, setDisruptionType] = useState('')
   const [stage, setStage] = useState<{ plan: PlanningReplanResponse; index: number }>()
   const requestPlan = useCallback((signal: AbortSignal) => dengueApi.runPlanningReplan({
     target_zones: selectedZones,
     weather,
     disruption_type: disruptionType || null,
     disruption_stage_id: 1,
-    disruption_zone: selectedZones[0] ?? 'ZONE_NORTH',
-  }, signal), [selectedZones, weather, disruptionType])
+    disruption_zone: selectedZones[0] ?? ward,
+  }, signal), [selectedZones, weather, disruptionType, ward])
   const plan = useModuleResult(requestPlan)
   const { data, loading } = plan
   const stageIndex = stage && stage.plan === data ? stage.index : 0

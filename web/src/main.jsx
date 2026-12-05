@@ -4,7 +4,7 @@ import ScenarioForm from './ScenarioForm.jsx';
 import {
   AgentResults, LearningResults, Overview, PlanningResults, SearchResults, UncertaintyResults,
 } from './Results.jsx';
-import { api, baseline, simulate, wardNames } from './simulation.js';
+import { api, scenarioForm, simulate, wardNames } from './simulation.js';
 import './style.css';
 
 const views = [
@@ -18,20 +18,25 @@ const views = [
 
 function App() {
   const [config, setConfig] = useState(null);
-  const [form, setForm] = useState(baseline);
+  const [form, setForm] = useState(null);
   const [preset, setPreset] = useState('Daily baseline');
   const [run, setRun] = useState(null);
   const [view, setView] = useState('overview');
-  const [inspectedWard, setInspectedWard] = useState(baseline.ward);
+  const [inspectedWard, setInspectedWard] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([api('config', { signal: controller.signal }), simulate(baseline, controller.signal)])
-      .then(([info, result]) => {
+    api('config', { signal: controller.signal })
+      .then(async (info) => {
+        const baseline = scenarioForm(info.defaults);
+        const result = await simulate(baseline, controller.signal);
+        if (controller.signal.aborted) return;
         setConfig(info);
+        setForm(baseline);
+        setInspectedWard(result.selected_ward);
         setRun({ form: baseline, result, preset: 'Daily baseline' });
       })
       .catch((failure) => {

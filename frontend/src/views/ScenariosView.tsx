@@ -1,4 +1,4 @@
-import { CheckCircle2, Play, ShieldCheck } from 'lucide-react'
+import { Play } from 'lucide-react'
 import { dengueApi } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -15,17 +15,14 @@ export function ScenariosView() {
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border">
           <div>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              8 Mandatory Public-Health Stress Scenarios
-            </CardTitle>
+            <CardTitle className="text-base">Eight stress scenarios</CardTitle>
             <CardDescription>
-              Live execution against the integrated Modules 1–3 coordinator (ScenarioRunner)
+              Each stress run is compared with a baseline for the same day.
             </CardDescription>
           </div>
           <Button size="sm" onClick={result.retry} disabled={loading}>
-            <Play className="h-3.5 w-3.5" />
-            {loading ? 'Executing Suite...' : 'Re-Run All 8 Scenarios'}
+            <Play aria-hidden="true" className="h-3.5 w-3.5" />
+            {loading ? 'Running comparisons…' : 'Run comparisons again'}
           </Button>
         </CardHeader>
 
@@ -34,38 +31,24 @@ export function ScenariosView() {
           {result.failed && <p role="alert" className="text-control text-[var(--chart-red)]">Could not run the stress scenarios. Run the suite to retry.</p>}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {scenarios.map((s) => (
-              <div
+              <article
                 key={s.scenario_id}
                 className="rounded-xl border border-border bg-muted/20 p-4 transition-colors hover:bg-muted/40"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-[11px] text-muted-foreground">
-                      SCENARIO {String(s.scenario_id).padStart(2, '0')}
-                    </div>
-                    <h4 className="text-sm font-semibold text-foreground">{s.name}</h4>
-                  </div>
-                  <Badge variant="green">
-                    <CheckCircle2 className="h-3 w-3" />
-                    {s.system_status}
+                  <h3 className="text-control font-emphasis font-heading">{s.name}</h3>
+                  <Badge variant={s.system_status === 'PASS' ? 'green' : 'orange'}>
+                    {s.system_status === 'PASS' ? 'Criterion met' : 'Needs review'}
                   </Badge>
                 </div>
 
-                <div className="mt-2.5 space-y-1.5 text-xs">
-                  <div>
-                    <span className="font-medium text-muted-foreground">Trigger: </span>
-                    <span className="text-foreground">{s.trigger}</span>
-                  </div>
-                  <div>
-                    <span className="font-medium text-muted-foreground">AI Response: </span>
-                    <span className="text-foreground">{s.module_response}</span>
-                  </div>
-                </div>
-
-                <div className="mt-3 border-t border-border pt-2 text-[11px] text-accent-foreground">
-                  Metric: {s.key_metric}
-                </div>
-              </div>
+                <p className="mt-2 text-caption text-muted-foreground">{s.trigger}</p>
+                <dl className="mt-3 grid grid-cols-2 gap-3 rounded-control bg-accent p-3 text-caption">
+                  <div><dt className="text-muted-foreground">Baseline</dt><dd className="mt-1 font-heading wrap-anywhere">{s.baseline_metric}</dd></div>
+                  <div><dt className="text-muted-foreground">Stress run</dt><dd className="mt-1 font-heading wrap-anywhere">{s.key_metric}</dd></div>
+                </dl>
+                <p className="mt-3 text-caption text-muted-foreground">{s.module_response}</p>
+              </article>
             ))}
           </div>
         </CardContent>

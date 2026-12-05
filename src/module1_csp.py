@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Tuple, Callable
 
+import networkx as nx
+
 from src.city_state import CityState, get_outputs_dir, setup_logger
 
 logger = setup_logger("module1_csp")
@@ -236,7 +238,7 @@ class ConflictExplainer:
 @dataclass
 class AllocationResult:
     status: str
-    allocation: Dict[str, Dict[str, int]]
+    allocation: Dict[str, Dict[str, Any]]
     conflicts: List[str]
     is_relaxed: bool
 
@@ -257,82 +259,104 @@ class DengueResourceAllocator:
         zone_risks: Optional[Dict[str, str]] = None,
         available_teams: int = 5,
         total_kits: int = 350,
-        total_beds: int = 80
+        total_beds: int = 80,
+        *,
+        vehicles: int = 5,
+        spraying_units: Optional[int] = None,
+        response_minutes: int = 30,
     ) -> AllocationResult:
-        zones = self.city_state.get_zone_ids()
-        if zone_risks is None:
-            zone_risks = {zid: self.city_state.zone_snapshots[zid].alert_level for zid in zones}
-
+        graph = self.city_state.infra_graph
+        risks = {zone: (zone_risks or {}).get(zone, self.city_state.zone_snapshots[zone].alert_level)
+                 for zone in self.city_state.get_zone_ids()}
+        risk_rank = {"RED": 4, "Critical": 4, "ORANGE": 3, "High": 3, "YELLOW": 2, "Medium": 2}
+        vulnerability = {"Very High": 3, "High": 2, "Medium": 1}
+        zones = sorted(risks, key=lambda zone: (
+            -risk_rank.get(risks[zone], 1), -vulnerability.get(graph.nodes[zone].get("vulnerability"), 0), zone
+        ))
+        priority = {zone: index for index, zone in enumerate(zones)}
         demands = {}
-        for z in zones:
-            risk = zone_risks.get(z, "GREEN")
-            if risk in ["RED", "Critical", "ORANGE", "High"]:
-                demands[z] = {"teams": 1, "kits": 75, "beds": 15}
-            elif risk in ["YELLOW", "Medium"]:
-                demands[z] = {"teams": 0, "kits": 35, "beds": 5}
-            else:
-                demands[z] = {"teams": 0, "kits": 15, "beds": 0}
+        for zone in zones:
+            rank = risk_rank.get(risks[zone], 1)
+            teams, kits, beds = (1, 75, 15) if rank >= 3 else (0, 35, 5) if rank == 2 else (0, 15, 0)
+            demands[zone] = {"teams": teams, "kits": kits, "beds": beds}
 
-        avail_dict = {"teams": available_teams, "kits": total_kits, "beds": total_beds}
-        total_team_demand = sum(d["teams"] for d in demands.values())
-        total_kit_demand = sum(d["kits"] for d in demands.values())
-        total_bed_demand = sum(d["beds"] for d in demands.values())
+        depots = {node: min(int(data.get("inspection_teams", 0)), int(data.get("spraying_units", 0)))
+                  for node, data in graph.nodes(data=True) if data.get("node_type") == "depot"}
+        paths = dict(nx.all_pairs_dijkstra_path_length(graph, weight="travel_time_min"))
+        staffing_limit = min(available_teams, vehicles, sum(depots.values()),
+                             spraying_units if spraying_units is not None else sum(depots.values()))
+        staffing = {}
+        dispatch = [zone for zone in zones if demands[zone]["teams"]]
+        options = {zone: sorted(
+            (depot for depot, limit in depots.items() if limit > 0
+             and paths[depot].get(zone, float("inf")) <= response_minutes),
+            key=lambda depot: paths[depot][zone],
+        ) for zone in dispatch}
+        for zone in dispatch:
+            if len(staffing) >= staffing_limit or not options[zone]:
+                continue
+            assigned = [*staffing, zone]
+            csp = CSP(assigned, {ward: options[ward] for ward in assigned})
+            for depot, limit in depots.items():
+                csp.add_constraint(Constraint(assigned,
+                    lambda values, depot=depot, limit=limit: list(values.values()).count(depot) <= limit,
+                    f"Dispatch limit at {depot}"))
+            solution = CSPSolver(csp).backtrack_search()
+            if solution is not None:
+                staffing = solution
 
-        if total_team_demand > available_teams or total_kit_demand > total_kits or total_bed_demand > total_beds:
-            logger.warning("Resource shortage detected! Triggering conflict diagnosis.")
-            reasons = ConflictExplainer.diagnose_unsatisfiability(zone_risks, demands, avail_dict)
-            relaxed = ConflictExplainer.solve_relaxed_best_effort(zone_risks, available_teams, total_kits, total_beds)
-            return AllocationResult("INFEASIBLE_RELAXED", relaxed, reasons, True)
+        # Give every ward its first 15 kits where possible, then allocate remaining stock by priority.
+        kits = dict.fromkeys(zones, 0)
+        remaining = total_kits
+        for floor in range(15):
+            for zone in zones:
+                if remaining > 0:
+                    kits[zone] += 1
+                    remaining -= 1
+        for zone in zones:
+            extra = min(remaining, demands[zone]["kits"] - kits[zone])
+            kits[zone] += extra
+            remaining -= extra
 
-        variables = []
-        domains = {}
-        for z in zones:
-            v_team, v_kit, v_bed = f"team_{z}", f"kit_{z}", f"bed_{z}"
-            variables.extend([v_team, v_kit, v_bed])
-            req_t, req_k, req_b = demands[z]["teams"], demands[z]["kits"], demands[z]["beds"]
-            domains[v_team] = [req_t, 0] if req_t > 0 else [0]
-            domains[v_kit] = [req_k, max(0, req_k - 20)]
-            domains[v_bed] = [req_b, max(0, req_b - 5)]
+        hospital_graph = nx.DiGraph()
+        hospital_graph.add_edge("bed_budget", "sink", capacity=total_beds, weight=0)
+        hospitals = self.city_state.get_hospital_ids()
+        for hospital in hospitals:
+            hospital_graph.add_edge(hospital, "bed_budget",
+                capacity=int(graph.nodes[hospital].get("available_beds", 0)), weight=0)
+        for zone in zones:
+            hospital_graph.add_edge("source", zone, capacity=demands[zone]["beds"], weight=0)
+            for hospital in hospitals:
+                travel = paths[zone].get(hospital, float("inf"))
+                if travel <= response_minutes:
+                    hospital_graph.add_edge(zone, hospital, capacity=demands[zone]["beds"],
+                        weight=priority[zone] * 10000 + round(travel * 10))
+        beds = nx.max_flow_min_cost(hospital_graph, "source", "sink")
 
-        csp = CSP(variables, domains)
-        csp.add_constraint(Constraint(
-            [v for v in variables if v.startswith("team_")],
-            lambda a: sum(val for k, val in a.items() if k.startswith("team_")) <= available_teams,
-            "GlobalTeamLimit"
-        ))
-        csp.add_constraint(Constraint(
-            [v for v in variables if v.startswith("kit_")],
-            lambda a: sum(val for k, val in a.items() if k.startswith("kit_")) <= total_kits,
-            "GlobalKitLimit"
-        ))
-        csp.add_constraint(Constraint(
-            [v for v in variables if v.startswith("bed_")],
-            lambda a: sum(val for k, val in a.items() if k.startswith("bed_")) <= total_beds,
-            "GlobalBedLimit"
-        ))
-
-        for z in zones:
-            if demands[z]["teams"] > 0:
-                def make_high_risk_req(v_t):
-                    return lambda a: a.get(v_t, 0) >= 1
-                csp.add_constraint(Constraint([f"team_{z}"], make_high_risk_req(f"team_{z}"), f"HighRiskTeamReq_{z}"))
-
-        solver = CSPSolver(csp)
-        assignment = solver.backtrack_search(use_ac3=True, use_mrv=True, use_lcv=True)
-
-        if assignment:
-            formatted = {}
-            for z in zones:
-                formatted[z] = {
-                    "teams": int(assignment.get(f"team_{z}", 0)),
-                    "kits": int(assignment.get(f"kit_{z}", 0)),
-                    "beds": int(assignment.get(f"bed_{z}", 0))
-                }
-            return AllocationResult("FEASIBLE", formatted, [], False)
-        else:
-            reasons = ConflictExplainer.diagnose_unsatisfiability(zone_risks, demands, avail_dict)
-            relaxed = ConflictExplainer.solve_relaxed_best_effort(zone_risks, available_teams, total_kits, total_beds)
-            return AllocationResult("INFEASIBLE_RELAXED", relaxed, reasons, True)
+        allocation = {}
+        conflicts = ConflictExplainer.diagnose_unsatisfiability(
+            risks, demands, {"teams": available_teams, "kits": total_kits, "beds": total_beds})
+        for zone in zones:
+            depot = staffing.get(zone)
+            destinations = {hospital: count for hospital, count in beds[zone].items() if count}
+            assigned = int(depot is not None)
+            allocation[zone] = {
+                "teams": assigned, "vehicles": assigned, "spraying_units": assigned,
+                "kits": kits[zone], "beds": sum(destinations.values()), "hospital_beds": destinations,
+                "field_travel_time_min": round(paths[depot][zone], 1) if depot is not None else None,
+                "field_path": nx.shortest_path(graph, depot, zone, weight="travel_time_min") if depot else [],
+            }
+            if demands[zone]["teams"] and not assigned:
+                cause = "no depot within the response deadline" if not options[zone] else "team, vehicle, or equipment shortage"
+                conflicts.append(f"{zone}: field dispatch unmet ({cause}).")
+            for resource in ("kits", "beds"):
+                minimum = demands[zone][resource]
+                actual = allocation[zone][resource]
+                if actual < minimum:
+                    conflicts.append(f"{zone}: {resource} service target unmet ({actual}/{minimum}).")
+        if conflicts:
+            return AllocationResult("INFEASIBLE_RELAXED", allocation, conflicts, True)
+        return AllocationResult("FEASIBLE", allocation, conflicts, False)
 
     def save_allocation_results(self, res: AllocationResult, filename: str = "csp_allocation.json") -> Path:
         output_dir = get_outputs_dir() / "tables"

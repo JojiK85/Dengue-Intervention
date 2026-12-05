@@ -28,7 +28,20 @@ ACTION_COSTS: Dict[str, float] = {
     "escalate_to_authorities": 3.0,
 }
 
-StateTuple = Tuple[int, int, int, int, int, int]
+StateTuple = Tuple[int, int, int, int, int, int, int]
+
+
+def encode_ward_state(risk: float, breteau: float, hospital_load: float, kits: float,
+                      rainfall: float, uncertainty: float, recent_action: Optional[str]) -> StateTuple:
+    return (
+        2 if risk >= .65 else 1 if risk >= .35 else 0,
+        2 if breteau >= 30 else 1 if breteau >= 15 else 0,
+        2 if hospital_load >= .85 else 1 if hospital_load >= .60 else 0,
+        0 if kits < 15 else 1 if kits < 40 else 2,
+        2 if rainfall >= 40 else 1 if rainfall >= 15 else 0,
+        int(uncertainty >= .45),
+        ACTIONS.index(recent_action) + 1 if recent_action else 0,
+    )
 
 
 @dataclass
@@ -98,13 +111,9 @@ class SpatialDengueEnv:
 
     def _discretize_ward(self, z: str) -> StateTuple:
         s = self.ward_state[z]
-        risk_bin = 2 if s["posterior_risk"] >= 0.65 else (1 if s["posterior_risk"] >= 0.35 else 0)
-        bi_bin = 2 if s["breteau_index"] >= 30.0 else (1 if s["breteau_index"] >= 15.0 else 0)
-        hosp_bin = 2 if s["hospital_load"] >= 0.85 else (1 if s["hospital_load"] >= 0.60 else 0)
-        kit_bin = 0 if s["kits"] < 15.0 else (1 if s["kits"] < 40.0 else 2)
-        rain_bin = 2 if s["rainfall"] >= 40.0 else (1 if s["rainfall"] >= 15.0 else 0)
-        unc_bin = 1 if s["uncertainty"] >= 0.45 else 0
-        return (risk_bin, bi_bin, hosp_bin, kit_bin, rain_bin, unc_bin)
+        history = self.action_history[z]
+        return encode_ward_state(s["posterior_risk"], s["breteau_index"], s["hospital_load"],
+                                 s["kits"], s["rainfall"], s["uncertainty"], history[-1] if history else None)
 
     def get_all_states(self) -> Dict[str, StateTuple]:
         return {z: self._discretize_ward(z) for z in self.zone_ids}

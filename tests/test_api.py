@@ -117,7 +117,7 @@ def test_csp_planning_uncertainty_and_scenarios():
     assert unc_resp.status_code == 200
     u_data = unc_resp.json()
     assert u_data["underreporting_detected"] is True
-    assert len(u_data["dag"]["nodes"]) == 9
+    assert {node["id"] for node in u_data["dag"]["nodes"]} >= {"ReportedCases", "SuspectedCases", "TrueRisk"}
 
     scen_resp = client.post("/api/scenarios/run")
     assert scen_resp.status_code == 200

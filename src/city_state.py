@@ -73,6 +73,8 @@ class ZoneSnapshot:
     alert_level: str = "GREEN"
     underreporting_flag: bool = False
     confidence_score: float = 0.85
+    report_missing: bool = False
+    suspected_cases: Optional[int] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

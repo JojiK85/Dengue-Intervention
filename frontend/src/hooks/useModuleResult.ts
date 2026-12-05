@@ -6,7 +6,7 @@ export function useModuleResult<T>(request: (signal: AbortSignal) => Promise<T>)
     request: typeof request
     attempt: number
     data: T | null
-    failed: boolean
+    failure?: { cause: unknown }
   }>()
 
   useEffect(() => {
@@ -16,9 +16,9 @@ export function useModuleResult<T>(request: (signal: AbortSignal) => Promise<T>)
     async function load() {
       try {
         const data = await request(signal)
-        if (!signal.aborted) setResult({ request, attempt, data, failed: false })
-      } catch {
-        if (!signal.aborted) setResult({ request, attempt, data: null, failed: true })
+        if (!signal.aborted) setResult({ request, attempt, data })
+      } catch (cause) {
+        if (!signal.aborted) setResult({ request, attempt, data: null, failure: { cause } })
       }
     }
 
@@ -31,7 +31,8 @@ export function useModuleResult<T>(request: (signal: AbortSignal) => Promise<T>)
   return {
     data: current?.data ?? null,
     loading: !current,
-    failed: current?.failed ?? false,
+    failed: !!current?.failure,
+    error: current?.failure?.cause,
     retry: () => setAttempt((value) => value + 1),
   }
 }

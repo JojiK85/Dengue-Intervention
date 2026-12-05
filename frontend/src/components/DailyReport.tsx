@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Copy, Download, FileText, Printer, X } from 'lucide-react'
 import { Badge, alertVariant } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ResultTable } from '@/features/simulation/ResultTable'
 import type { CityTopology, DailySimulationState } from '@/types/dengue'
 import './DailyReport.css'
 
@@ -41,44 +42,33 @@ function reportParagraphs(lines: string[]) {
   })
 }
 
-function WardSurveillance({ state, topology }: { state: DailySimulationState; topology: CityTopology }) {
+type ReportState = Pick<DailySimulationState, 'day' | 'sitrep' | 'zones'> & { weather_regime?: string }
+
+function WardSurveillance({ state, topology }: { state: ReportState; topology: CityTopology }) {
   return (
     <section aria-label="Ward surveillance">
       <h3>Ward surveillance</h3>
-      <div className="daily-report-table" role="region" aria-label="Ward surveillance table" tabIndex={0}>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Ward</th>
-              <th scope="col">Alert</th>
-              <th scope="col" className="text-right">Confirmed</th>
-              <th scope="col" className="text-right">Estimated</th>
-            </tr>
-          </thead>
-          <tbody>
-            {Object.values(state.zones).map((zone) => (
-              <tr key={zone.zone_id}>
-                <th scope="row">{topology.zones.find(({ zone_id }) => zone_id === zone.zone_id)?.zone_name ?? zone.zone_id}</th>
-                <td><Badge variant={alertVariant(zone.alert_level)} className="daily-report-alert">{zone.alert_level}</Badge></td>
-                <td className="text-right tabular-nums">{zone.confirmed_cases}</td>
-                <td className="text-right tabular-nums">{zone.estimated_true_cases}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ResultTable label="Ward surveillance table" columns={['Ward', 'Alert', 'Confirmed', 'Estimated']}
+        rows={Object.values(state.zones).map((zone) => ({
+          id: zone.zone_id,
+          cells: [topology.zones.find(({ zone_id }) => zone_id === zone.zone_id)?.zone_name ?? zone.zone_id,
+            <Badge key="alert" variant={alertVariant(zone.alert_level)} className="daily-report-alert">{zone.alert_level}</Badge>,
+            zone.report_missing ? 'Missing' : zone.confirmed_cases,
+            zone.report_missing ? '—' : zone.estimated_true_cases],
+        }))} />
     </section>
   )
 }
 
 interface DailyReportProps {
-  state: DailySimulationState
+  state: ReportState
   topology: CityTopology
   isOverride: boolean
-  onOpen: () => void
+  onOpen?: () => void
+  triggerLabel?: string
 }
 
-export function DailyReport({ state, topology, isOverride, onOpen }: DailyReportProps) {
+export function DailyReport({ state, topology, isOverride, onOpen, triggerLabel = 'Daily report' }: DailyReportProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const dialogId = useId()
@@ -108,10 +98,10 @@ export function DailyReport({ state, topology, isOverride, onOpen }: DailyReport
     <>
       <Button variant="outline" aria-haspopup="dialog" aria-controls={dialogId} onClick={() => {
         setCopyStatus('')
-        onOpen()
+        onOpen?.()
         dialog.current?.showModal()
       }}>
-        <FileText aria-hidden="true" className="size-4" /> Daily report
+        <FileText aria-hidden="true" className="size-4" /> {triggerLabel}
       </Button>
       {createPortal(
         <dialog ref={dialog} id={dialogId} className="daily-report-dialog" aria-labelledby={titleId}>
@@ -132,9 +122,9 @@ export function DailyReport({ state, topology, isOverride, onOpen }: DailyReport
           <div className="daily-report-scroll">
             <article className="daily-report-page">
               <header className="daily-report-heading">
-                <p>Bhubaneswar Municipal Corporation</p>
+                <p>Urban Municipal Corporation</p>
                 <h2 id={titleId}>Dengue situation report</h2>
-                <p>Day {day} · {state.weather_regime} · {isOverride ? 'Custom simulation' : 'Baseline simulation'}</p>
+                <p>Day {day}{state.weather_regime && ` · ${state.weather_regime}`} · {isOverride ? 'Custom simulation' : 'Baseline simulation'}</p>
               </header>
               {reportParagraphs(intro.split('\n').filter((line) => !line.startsWith('# ')))}
               {sections.map((section, index) => {

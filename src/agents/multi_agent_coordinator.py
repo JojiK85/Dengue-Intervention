@@ -87,7 +87,8 @@ class CoordinatorAgent:
                 "parts": [{
                     "text": (
                         "Summarize these municipal dengue surveillance facts calmly in 2 sentences "
-                        "without inventing numbers or causing panic:\n" + summary_prompt
+                        "using only the supplied facts. Treat reports as unverified and recommendations as proposals. "
+                        "Do not diagnose, authorize action, or infer a confirmed outbreak:\n" + summary_prompt
                     )
                 }]
             }],
@@ -119,6 +120,20 @@ class CoordinatorAgent:
         except (KeyError, IndexError, TypeError, ValueError):
             return None, "invalid_response"
 
+    def review_reports(self, city_state: CityState, raw_reports: Optional[List[str]]) -> List[ParsedFieldReport]:
+        parsed_reports: List[ParsedFieldReport] = []
+        for text in raw_reports or []:
+            parsed = parse_field_report(text)
+            if parsed.ward_id in city_state.zone_snapshots:
+                snap = city_state.zone_snapshots[parsed.ward_id]
+                parsed = parse_field_report(
+                    text,
+                    known_confirmed_cases=None if snap.report_missing else snap.confirmed_cases,
+                    known_breteau_index=snap.breteau_index,
+                )
+            parsed_reports.append(parsed)
+        return parsed_reports
+
     def coordinate_day(
         self,
         city_state: CityState,
@@ -128,18 +143,11 @@ class CoordinatorAgent:
         rl_recommendations: Dict[str, Dict[str, object]],
         raw_reports: Optional[List[str]] = None,
         use_gemini: bool = True,
+        ward_routes: Optional[Dict[str, Dict[str, object]]] = None,
+        parsed_reports: Optional[List[ParsedFieldReport]] = None,
     ) -> DailyMultiAgentPlan:
-        parsed_reports: List[ParsedFieldReport] = []
-        for text in raw_reports or []:
-            parsed = parse_field_report(text)
-            if parsed.ward_id in city_state.zone_snapshots:
-                snap = city_state.zone_snapshots[parsed.ward_id]
-                parsed = parse_field_report(
-                    text,
-                    known_confirmed_cases=snap.confirmed_cases,
-                    known_breteau_index=snap.breteau_index,
-                )
-            parsed_reports.append(parsed)
+        if parsed_reports is None:
+            parsed_reports = self.review_reports(city_state, raw_reports)
 
         all_recs: List[AgentRecommendation] = []
         ward_decisions: Dict[str, Dict[str, object]] = {}
@@ -147,8 +155,16 @@ class CoordinatorAgent:
 
         for ward_id, snap in sorted(city_state.zone_snapshots.items()):
             rl_info = rl_recommendations.get(ward_id, {"action": "monitor_area_further", "q_value": 0.0})
+            route = (ward_routes or {}).get(ward_id)
+            routing_note = ""
+            if route is not None:
+                if route.get("assigned_hospital"):
+                    facility = city_state.infra_graph.nodes[route["assigned_hospital"]]["name"]
+                    routing_note = f"Simulated referral: {facility}, {route['travel_time_min']} minutes."
+                else:
+                    routing_note = "No referral with sufficient free beds."
             ward_recs = [
-                self.hospital_agent.evaluate(snap),
+                self.hospital_agent.evaluate(snap, routing_note),
                 self.lab_agent.evaluate(snap, csp_kits.get(ward_id, 0)),
                 self.field_agent.evaluate(snap, parsed_reports),
                 self.mosquito_agent.evaluate(snap, critical_path),
@@ -174,7 +190,14 @@ class CoordinatorAgent:
             f"({', '.join(high_wards) if high_wards else 'None'}); "
             f"{len(parsed_reports)} field report(s) audited."
         )
-        gemini_brief, gemini_status = self.refine_brief(det_brief) if use_gemini else (None, "disabled")
+        missing = sum(s.report_missing for s in city_state.zone_snapshots.values())
+        verify = sum(report.needs_verification for report in parsed_reports)
+        sites = sum(bool(report.breeding_sites) for report in parsed_reports if not report.needs_verification)
+        referrals = sum(bool(route.get("assigned_hospital")) for route in (ward_routes or {}).values())
+        facts = (f"{det_brief} {missing} ward report(s) missing. {verify} field report(s) require verification. "
+                 f"{sites} reviewed report(s) mention mosquito breeding sites. "
+                 f"{referrals} ward(s) have eligible simulated hospital referrals.")
+        gemini_brief, gemini_status = self.refine_brief(facts) if use_gemini else (None, "disabled")
         engine_mode = "gemini_refined" if gemini_brief else "deterministic_grounded"
 
         return DailyMultiAgentPlan(

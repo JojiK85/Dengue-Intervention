@@ -1,7 +1,7 @@
-zone_id,confirmed_cases,estimated_true_cases,breteau_index,P_Risk_High,P_Risk_Mod,P_Risk_Low,alert_level,underreporting_flag,confidence
-ZONE_CENTRAL,2.0,4.2,14.0,0.004,0.05,0.945,GREEN,False,0.793
-ZONE_NORTH,7.0,29.4,49.4,0.652,0.328,0.02,RED,False,0.341
-ZONE_SOUTH,5.0,22.5,45.4,0.344,0.43,0.227,YELLOW,True,0.029
-ZONE_EAST,4.0,12.0,22.6,0.111,0.267,0.622,GREEN,False,0.188
-ZONE_WEST,5.0,11.0,16.2,0.004,0.05,0.945,GREEN,False,0.793
-ZONE_SLUM_LAKE,6.0,28.8,53.6,0.652,0.328,0.02,RED,False,0.341
+zone_id,confirmed_cases,report_missing,suspected_cases,estimated_true_cases,breteau_index,P_Risk_High,P_Risk_Mod,P_Risk_Low,alert_level,underreporting_flag,confidence,evidence
+ZONE_CENTRAL,4.0,False,,8.4,16.8,0.004,0.05,0.945,GREEN,False,0.793,"{'Rainfall': 'Low', 'Temperature': 'Optimal', 'Humidity': 'High', 'BreteauIndex': 'Low', 'HealthcareAccess': 'High', 'ReportedCases': 'Low'}"
+ZONE_NORTH,5.0,False,,21.0,54.4,0.532,0.345,0.123,ORANGE,True,0.125,"{'Rainfall': 'Low', 'Temperature': 'Optimal', 'Humidity': 'High', 'BreteauIndex': 'VeryHigh', 'HealthcareAccess': 'Low', 'ReportedCases': 'Low'}"
+ZONE_SOUTH,5.0,False,,22.5,42.1,0.532,0.345,0.123,ORANGE,True,0.125,"{'Rainfall': 'Low', 'Temperature': 'Optimal', 'Humidity': 'High', 'BreteauIndex': 'VeryHigh', 'HealthcareAccess': 'Low', 'ReportedCases': 'Low'}"
+ZONE_EAST,3.0,False,,9.0,20.2,0.111,0.267,0.622,GREEN,False,0.188,"{'Rainfall': 'Low', 'Temperature': 'Optimal', 'Humidity': 'High', 'BreteauIndex': 'High', 'HealthcareAccess': 'High', 'ReportedCases': 'Low'}"
+ZONE_WEST,4.0,False,,8.8,12.7,0.004,0.05,0.945,GREEN,False,0.793,"{'Rainfall': 'Low', 'Temperature': 'Optimal', 'Humidity': 'High', 'BreteauIndex': 'Low', 'HealthcareAccess': 'High', 'ReportedCases': 'Low'}"
+ZONE_SLUM_LAKE,2.0,False,,9.6,53.4,0.532,0.345,0.123,ORANGE,True,0.125,"{'Rainfall': 'Low', 'Temperature': 'Optimal', 'Humidity': 'High', 'BreteauIndex': 'VeryHigh', 'HealthcareAccess': 'Low', 'ReportedCases': 'Low'}"

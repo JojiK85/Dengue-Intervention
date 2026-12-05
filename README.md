@@ -12,9 +12,10 @@
 - `src/rl/` — Module 4: `dengue_env.py`, `q_learning.py`, `rl_baselines.py`
 - `src/agents/` — Module 5: `field_parser.py`, `specialist_agents.py`, `advisory_generator.py`, `multi_agent_coordinator.py`
 - `src/coordinator.py`, `src/scenario_runner.py`, `src/visualizer.py` — Integrated 5-module coordinator, 8 stress scenarios, 8 plots
-- `web/`, `src/dashboard_api.py` — React dashboard and its local FastAPI backend
+- `frontend/`, `api/server.py` — React operations dashboard and FastAPI server for the city simulation and module tools
+- `web/`, `src/dashboard_api.py` — Standalone simulation worksheet and shared simulation endpoints
 - `ui/` — Legacy Streamlit dashboard
-- `tests/` — `test_all.py` (24 tests, Modules 1–3) + `test_rl_and_agents.py` (5 tests, Modules 4–5)
+- `tests/` — Coverage for the five modules and both dashboard API entry points
 
 ## Run the React dashboard
 
@@ -22,20 +23,24 @@ From the repository root with Python 3.10+ and Node.js 20.19+ or 22.12+:
 
 ```powershell
 python -m pip install -r requirements.txt
-npm --prefix ./web ci
-npm --prefix ./web run build
-python -m uvicorn src.dashboard_api:app --host 127.0.0.1 --port 8000
+npm --prefix ./frontend ci
+npm --prefix ./frontend run build
+python -m uvicorn api.server:app --host 127.0.0.1 --port 8000
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Select a scenario preset or enter ward observations and resource limits, then click **Run simulation**. The five module views show the route and allocation, critical-path schedule, Bayesian posterior, RL recommendation, and agent decisions for that run. The presets exercise the assignment's eight scenario types interactively.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). In **City Command**, choose a day and click a ward on the map or use the ward selector. The inspector keeps that day and ward selected across all five modules. **Run scenario** opens presets and editable evidence, fleet and hospital constraints, follow-up observations, and policy inputs. A successful run updates the map and inspector together. **Daily report** opens the report for the state on screen.
 
-For hot reload, run the same Python server and use `npm --prefix ./web run dev` in another terminal. Open the address Vite prints.
+**Compare Scenarios** runs eight isolated baseline/stress pairs and shows the measured result and criterion for each one. The Bayesian probabilities, response deadline, dispatch fleet, and follow-up threshold are parameters of the synthetic exercise.
+
+The command center and standalone worksheet load scenario presets, defaults, and numeric limits from the API. The stress runner uses the same preset definitions. Its paired baselines hold other conditions constant where needed, for example comparing a dry and a wet day with the same ward evidence. Existing input CSVs are preserved at startup. Run `python -m src.data_generator` explicitly to regenerate the synthetic inputs.
+
+For hot reload, run the same Python server and use `npm --prefix ./frontend run dev` in another terminal. Open the address Vite prints.
 
 ## Verify Gemini
 
-Put `GEMINI_API_KEY` in the root `.env` or the backend process environment. The backend reads `GEMINI_MODEL` from the same sources and defaults to `gemini-3.6-flash`. Existing `gemini-2.0-flash` settings resolve to the new default.
+Put `GEMINI_API_KEY` in the root `.env` or the backend process environment. `.env.example` is a template tracked by Git. Keep its placeholder in place. The backend reads `GEMINI_MODEL` from the same sources and defaults to `gemini-3.6-flash`. Existing `gemini-2.0-flash` settings resolve to the new default.
 
-Open **05 Generative AI**, then select **Check Gemini**. The backend requests a brief using fixed synthetic facts and reports whether Google returned text. To use Gemini for a simulation, open **Field report and model settings**, enable **Use Gemini for the executive brief**, and run again. Gemini receives the aggregate brief facts. The field report, agent decisions, and advisory stay in the rule-based path. Failed Gemini requests use the rule-based brief and show the provider status.
+In the inspector, open **Field Agents** and select **Check Gemini**. To use Gemini in a scenario, open **Run scenario**, expand **Edit scenario details**, and enable **Use Gemini for the executive brief**. Gemini receives aggregate brief facts. The local specialist agents use routed hospital capacity, resource allocations, the plan, Bayesian evidence, and policy recommendations. English and Odia public advisory drafts use local templates. If Gemini is unavailable, the inspector shows the rule-based brief and provider status.
 
 ## Backend commands
 

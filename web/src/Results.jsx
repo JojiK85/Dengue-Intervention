@@ -4,13 +4,13 @@ import { api, geminiMessages, label, percent, policyNames, wardNames } from './s
 function DataTable({ columns, rows, name }) {
   if (!rows.length) return <p className="empty">No {name.toLowerCase()} for this run.</p>;
   return (
-    <div className="table-wrap" tabIndex="0" role="region" aria-label={name}>
-      <table>
-        <thead><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
-        <tbody>{rows.map(([key, first, ...cells]) => (
-          <tr key={key}>
-            <th scope="row">{first}</th>
-            {cells.map((cell, index) => <td key={columns[index + 1]}>{cell}</td>)}
+    <div className={'table-wrap' + (columns.length > 3 ? ' table-wide' : '')}>
+      <table role="table" aria-label={name}>
+        <thead role="rowgroup"><tr role="row">{columns.map((column) => <th role="columnheader" key={column} scope="col">{column}</th>)}</tr></thead>
+        <tbody role="rowgroup">{rows.map(([key, first, ...cells]) => (
+          <tr role="row" key={key}>
+            <th role="rowheader" scope="row">{first}</th>
+            {cells.map((cell, index) => <td role="cell" key={columns[index + 1]}><span className="table-label" aria-hidden="true">{columns[index + 1]}</span>{cell}</td>)}
           </tr>
         ))}</tbody>
       </table>
@@ -52,7 +52,7 @@ export function Overview({ result, config, onInspect }) {
             {wardNames[ward.zone_id]}<small>{config.wards[ward.zone_id]}</small>
           </button>,
           <Alert level={ward.alert_level} />, <RiskBar value={ward.risk_score} />,
-          ward.confirmed_cases, percent(ward.confidence_score),
+          ward.report_missing ? 'Missing' : ward.confirmed_cases, percent(ward.confidence_score),
         ])} />
       <p className="table-note">Confidence measures how concentrated the Bayesian estimate is. Select a ward to see its full probability distribution.</p>
     </>

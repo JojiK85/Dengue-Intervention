@@ -1,5 +1,6 @@
 param(
     [switch]$Dev,
+    [ValidateRange(1, 65535)]
     [int]$Port = 8000
 )
 
@@ -14,11 +15,14 @@ if (-not (Test-Path $VenvPython)) {
 
 if ($Dev) {
     Write-Host "Starting FastAPI backend on http://127.0.0.1:$Port and Vite dev server on http://127.0.0.1:5173 ..." -ForegroundColor Cyan
-    $backend = Start-Process -FilePath $VenvPython -ArgumentList "-m", "uvicorn", "api.server:app", "--reload", "--port", "$Port" -PassThru
+    $backend = Start-Process -FilePath $VenvPython -ArgumentList "-m", "uvicorn", "api.server:app", "--reload", "--port", "$Port" -WindowStyle Hidden -PassThru
+    $priorApiPort = $env:DENGUE_API_PORT
     try {
+        $env:DENGUE_API_PORT = "$Port"
         Set-Location (Join-Path $RepoRoot "frontend")
         npm run dev
     } finally {
+        $env:DENGUE_API_PORT = $priorApiPort
         if ($backend -and -not $backend.HasExited) {
             Stop-Process -Id $backend.Id -Force
         }

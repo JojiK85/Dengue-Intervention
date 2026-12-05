@@ -163,7 +163,7 @@ Boris Cherny (creator of Claude Code) keeps his team's file around 100 lines. Un
 - Test (single file): `TODO`
 - Lint: `npm --prefix frontend run lint`.
 - Typecheck: `tsc -b` runs as part of `npm --prefix frontend run build`.
-- Run locally: `npm --prefix frontend run dev` for Vite, or `.un_dashboard.ps1 -Dev` for the frontend and API on Windows with the project virtual environment.
+- Run locally: `npm --prefix frontend run dev` for Vite, or `.\run_dashboard.ps1 -Dev` for the frontend and API on Windows with the project virtual environment.
 
 Prefer single-file or single-test runs during iteration. Full suites are for the final verification pass.
 

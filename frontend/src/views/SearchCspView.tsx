@@ -1,3 +1,4 @@
+import { ResultTable } from '@/features/simulation/ResultTable'
 import { SelectField } from '@/components/ui/select'
 import { useCallback, useState } from 'react'
 import { AlertCircle, CheckCircle2, Navigation, ShieldAlert } from 'lucide-react'
@@ -14,46 +15,52 @@ import './SearchCspView.css'
 import type {
   AlertLevel,
   CityTopology,
+  DailySimulationState,
 } from '@/types/dengue'
+import type { ScenarioInput, SimulationConfig } from '@/types/simulation'
 
 interface SearchCspViewProps {
   topology: CityTopology
+  initialWard: string
+  state: Pick<DailySimulationState, 'day' | 'zones' | 'hospitals'>
+  resources: ScenarioInput
+  limits: SimulationConfig['limits']
 }
 
 const ALERT_OPTIONS: AlertLevel[] = ['GREEN', 'YELLOW', 'ORANGE', 'RED']
 
-export function SearchCspView({ topology }: SearchCspViewProps) {
+export function SearchCspView({ topology, initialWard, state, resources, limits }: SearchCspViewProps) {
   // Search Pathfinding State
-  const [origin, setOrigin] = useState('ZONE_NORTH')
-  const [destination, setDestination] = useState('HOSP_CIVIL_CENTRAL')
-  const [saturatedHospitals, setSaturatedHospitals] = useState<string[]>([])
+  const [origin, setOrigin] = useState(initialWard)
+  const [destination, setDestination] = useState(() => state.hospitals.find((hospital) => hospital.available_beds >= 2)?.facility_id
+    ?? state.hospitals[0]?.facility_id ?? initialWard)
+  const [saturatedHospitals, setSaturatedHospitals] = useState(() => state.hospitals.filter((hospital) => hospital.available_beds < 2).map((hospital) => hospital.facility_id))
 
   // CSP Allocator State
-  const [zoneRisks, setZoneRisks] = useState<Record<string, AlertLevel>>({
-    ZONE_CENTRAL: 'YELLOW',
-    ZONE_EAST: 'ORANGE',
-    ZONE_NORTH: 'RED',
-    ZONE_SLUM_LAKE: 'RED',
-    ZONE_SOUTH: 'ORANGE',
-    ZONE_WEST: 'GREEN',
-  })
-  const [teams, setTeams] = useState(5)
-  const [kits, setKits] = useState(350)
-  const [beds, setBeds] = useState(80)
+  const [zoneRisks, setZoneRisks] = useState<Record<string, AlertLevel>>(() => Object.fromEntries(
+    Object.entries(state.zones).map(([id, snapshot]) => [id, snapshot.alert_level]),
+  ))
+  const [teams, setTeams] = useState(resources.teams)
+  const [kits, setKits] = useState(resources.kits)
+  const [beds, setBeds] = useState(resources.beds)
 
   const requestSearch = useCallback((signal: AbortSignal) => dengueApi.compareSearch({
     origin,
     destination,
     saturated_hospitals: saturatedHospitals,
     min_beds_required: 2,
-    day: 14,
-  }, signal), [origin, destination, saturatedHospitals])
+    day: state.day,
+  }, signal), [origin, destination, saturatedHospitals, state.day])
   const requestCsp = useCallback((signal: AbortSignal) => dengueApi.allocateCsp({
     zone_risks: zoneRisks,
     available_teams: teams,
     total_kits: kits,
     total_beds: beds,
-  }, signal), [zoneRisks, teams, kits, beds])
+    vehicles: resources.vehicles,
+    spraying_units: resources.spraying_units,
+    response_minutes: resources.response_minutes,
+    saturated_hospitals: saturatedHospitals,
+  }, signal), [zoneRisks, teams, kits, beds, resources, saturatedHospitals])
   const search = useModuleResult(requestSearch)
   const allocation = useModuleResult(requestCsp)
   const { data: searchResult, loading: searchLoading } = search
@@ -217,30 +224,11 @@ export function SearchCspView({ topology }: SearchCspViewProps) {
                   ]))}
                 />
               </section>
-              <div className="overflow-x-auto rounded-lg border border-border">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-border bg-muted/50 text-[11px] uppercase text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2">Algorithm</th>
-                      <th className="px-3 py-2">Path</th>
-                      <th className="px-3 py-2 text-right">Time (min)</th>
-                      <th className="px-3 py-2 text-right">Nodes Expanded</th>
-                      <th className="px-3 py-2 text-right">Runtime (μs)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border text-[11px] tabular-nums">
-                    {searchResult?.comparisons.map((row) => (
-                      <tr key={row.algorithm} className="hover:bg-muted/30">
-                        <td className="px-3 py-2 font-sans font-semibold">{row.algorithm}</td>
-                        <td className="px-3 py-2">{row.path.join(' → ')}</td>
-                        <td className="px-3 py-2 text-right">{row.cost.toFixed(2)}</td>
-                        <td className="px-3 py-2 text-right font-semibold">{row.nodes_expanded}</td>
-                        <td className="px-3 py-2 text-right">{row.execution_time_us.toFixed(1)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ResultTable label="Search algorithm results" columns={['Algorithm', 'Path', 'Time (min)', 'Nodes expanded', 'Runtime (μs)']}
+                rows={(searchResult?.comparisons ?? []).map((row) => ({
+                  id: row.algorithm,
+                  cells: [row.algorithm, row.path.join(' → ') || 'No route', row.cost?.toFixed(2) ?? '—', row.nodes_expanded, row.execution_time_us.toFixed(1)],
+                }))} />
             </div>
           </div>
         </CardContent>
@@ -313,7 +301,7 @@ export function SearchCspView({ topology }: SearchCspViewProps) {
                   <span className="font-medium">Available Field Teams</span>
                   <span className="tabular-nums font-semibold">{teams} squads</span>
                 </div>
-                <Slider thumbLabel="Field teams" value={[teams]} min={0} max={10} step={1} onValueChange={([v]) => setTeams(v)} />
+                <Slider thumbLabel="Field teams" value={[teams]} {...limits.teams} step={1} onValueChange={([v]) => setTeams(v)} />
               </div>
 
               <div className="space-y-1.5">
@@ -321,7 +309,7 @@ export function SearchCspView({ topology }: SearchCspViewProps) {
                   <span className="font-medium">Diagnostic Kits Inventory</span>
                   <span className="tabular-nums font-semibold">{kits} kits</span>
                 </div>
-                <Slider thumbLabel="Diagnostic kits" value={[kits]} min={0} max={600} step={10} onValueChange={([v]) => setKits(v)} />
+                <Slider thumbLabel="Diagnostic kits" value={[kits]} {...limits.kits} step={1} onValueChange={([v]) => setKits(v)} />
               </div>
 
               <div className="space-y-1.5">
@@ -329,7 +317,7 @@ export function SearchCspView({ topology }: SearchCspViewProps) {
                   <span className="font-medium">Available Surge Beds</span>
                   <span className="tabular-nums font-semibold">{beds} beds</span>
                 </div>
-                <Slider thumbLabel="Surge beds" value={[beds]} min={0} max={160} step={5} onValueChange={([v]) => setBeds(v)} />
+                <Slider thumbLabel="Surge beds" value={[beds]} {...limits.beds} step={1} onValueChange={([v]) => setBeds(v)} />
               </div>
             </section>
           </div>
@@ -372,37 +360,13 @@ export function SearchCspView({ topology }: SearchCspViewProps) {
                   </ul>
                 </div>
               )}
-              <div className="overflow-x-auto rounded-lg border border-border">
-                <table aria-label="Resource allocation details" className="w-full text-left text-xs">
-                  <thead className="border-b border-border bg-muted/50 text-[11px] uppercase text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2">Ward</th>
-                      <th className="px-3 py-2">Alert</th>
-                      <th className="px-3 py-2 text-right">Teams</th>
-                      <th className="px-3 py-2 text-right">Kits</th>
-                      <th className="px-3 py-2 text-right">Surge Beds</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border tabular-nums">
-                    {topology.zones.map((z) => {
-                      const alloc = cspResult?.allocation[z.zone_id]
-                      return (
-                        <tr key={z.zone_id} className="hover:bg-muted/30">
-                          <td className="px-3 py-2 text-[11px] font-medium">{z.zone_id}</td>
-                          <td className="px-3 py-2">
-                            <Badge variant={alertVariant(zoneRisks[z.zone_id])}>
-                              {zoneRisks[z.zone_id]}
-                            </Badge>
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums">{alloc?.teams ?? '—'}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{alloc?.kits ?? '—'}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{alloc?.beds ?? '—'}</td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <ResultTable label="Resource allocation details" columns={['Ward', 'Alert', 'Teams', 'Kits', 'Surge beds']}
+                rows={topology.zones.map((ward) => {
+                  const allocation = cspResult?.allocation[ward.zone_id]
+                  const alert = zoneRisks[ward.zone_id]
+                  return { id: ward.zone_id, cells: [ward.zone_name, <Badge key="alert" variant={alertVariant(alert)}>{alert}</Badge>,
+                    allocation?.teams ?? '—', allocation?.kits ?? '—', allocation?.beds ?? '—'] }
+                })} />
             </div>
           </div>
         </CardContent>

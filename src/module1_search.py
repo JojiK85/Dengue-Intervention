@@ -1,5 +1,6 @@
 import time
 import heapq
+import math
 import json
 from collections import deque
 from dataclasses import dataclass
@@ -24,7 +25,7 @@ class SearchResult:
         return {
             "algorithm": self.algorithm,
             "path": self.path,
-            "cost": round(self.cost, 3),
+            "cost": round(self.cost, 3) if math.isfinite(self.cost) else None,
             "nodes_expanded": self.nodes_expanded,
             "execution_time_us": round(self.execution_time_us, 1)
         }
@@ -213,8 +214,7 @@ class SearchEvaluator:
 
         candidates = [h for h, avail in hospitals if avail >= min_beds_required]
         if not candidates:
-            logger.warning("All hospitals saturated! Saturated triage mode activated.")
-            candidates = [h for h, _ in hospitals]
+            return {"origin_zone": origin_zone, "error": f"No hospital has {min_beds_required} available beds."}
 
         best_result: Optional[SearchResult] = None
         best_hospital: Optional[str] = None
@@ -245,7 +245,7 @@ class SearchEvaluator:
                 "travel_time_min": round(best_result.cost, 2),
                 "nodes_expanded": best_result.nodes_expanded
             }
-        return {"error": f"No accessible hospital found from {origin_zone}"}
+        return {"origin_zone": origin_zone, "error": f"No accessible hospital found from {origin_zone}"}
 
     def route_field_team(self, depot_id: str, target_zones: List[str]) -> Dict[str, Any]:
         if not target_zones:

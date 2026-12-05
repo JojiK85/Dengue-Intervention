@@ -13,7 +13,7 @@ SEED: int = 42
 random.seed(SEED)
 np.random.seed(SEED)
 
-def generate_all_synthetic_data(data_dir: Optional[Path] = None) -> Dict[str, Path]:
+def generate_all_synthetic_data(data_dir: Optional[Path] = None, *, overwrite: bool = True) -> Dict[str, Path]:
     if data_dir is None:
         data_dir = get_data_dir()
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -106,12 +106,13 @@ def generate_all_synthetic_data(data_dir: Optional[Path] = None) -> Dict[str, Pa
     ]
     zones_df = pd.DataFrame(zones_data)
     zones_path = data_dir / "zones_demographics.csv"
-    zones_df.to_csv(zones_path, index=False)
+    if overwrite or not zones_path.exists():
+        zones_df.to_csv(zones_path, index=False)
 
     infra_data = [
         {
             "facility_id": "HOSP_CIVIL_CENTRAL",
-            "facility_name": "Bhubaneswar Central Civil Hospital",
+            "facility_name": "Central Civil Hospital",
             "facility_type": "hospital",
             "lat": 20.2970, "lon": 85.8230,
             "total_beds": 120, "available_beds": 25,
@@ -162,7 +163,8 @@ def generate_all_synthetic_data(data_dir: Optional[Path] = None) -> Dict[str, Pa
     ]
     infra_df = pd.DataFrame(infra_data)
     infra_path = data_dir / "city_infrastructure.csv"
-    infra_df.to_csv(infra_path, index=False)
+    if overwrite or not infra_path.exists():
+        infra_df.to_csv(infra_path, index=False)
 
     all_nodes = {z["zone_id"]: (z["lat"], z["lon"]) for z in zones_data}
     all_nodes.update({f["facility_id"]: (f["lat"], f["lon"]) for f in infra_data})
@@ -206,7 +208,8 @@ def generate_all_synthetic_data(data_dir: Optional[Path] = None) -> Dict[str, Pa
 
     edges_df = pd.DataFrame(edges_data)
     edges_path = data_dir / "spatial_network_edges.csv"
-    edges_df.to_csv(edges_path, index=False)
+    if overwrite or not edges_path.exists():
+        edges_df.to_csv(edges_path, index=False)
 
     mobility_data = []
     for z1 in zones_data:
@@ -236,7 +239,8 @@ def generate_all_synthetic_data(data_dir: Optional[Path] = None) -> Dict[str, Pa
 
     mob_df = pd.DataFrame(mobility_data)
     mob_path = data_dir / "mobility_commuter_flux.csv"
-    mob_df.to_csv(mob_path, index=False)
+    if overwrite or not mob_path.exists():
+        mob_df.to_csv(mob_path, index=False)
 
     weather_data = []
     for day in range(1, 31):
@@ -280,7 +284,8 @@ def generate_all_synthetic_data(data_dir: Optional[Path] = None) -> Dict[str, Pa
 
     weather_df = pd.DataFrame(weather_data)
     weather_path = data_dir / "weather_surveillance.csv"
-    weather_df.to_csv(weather_path, index=False)
+    if overwrite or not weather_path.exists():
+        weather_df.to_csv(weather_path, index=False)
 
     return {
         "zones": zones_path,

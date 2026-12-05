@@ -8,10 +8,11 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Slider } from '@/components/ui/slider'
 import { useModuleResult } from '@/hooks/useModuleResult'
-import type { CityTopology } from '@/types/dengue'
+import type { CityTopology, ZoneSnapshot } from '@/types/dengue'
 
 interface UncertaintyViewProps {
   topology: CityTopology
+  snapshot: ZoneSnapshot
 }
 
 const DAG_POS: Record<string, { x: number; y: number }> = {
@@ -22,20 +23,24 @@ const DAG_POS: Record<string, { x: number; y: number }> = {
   HealthcareAccess: { x: 85, y: 205 },
   BreteauIndex: { x: 225, y: 125 },
   TrueRisk: { x: 335, y: 205 },
-  ReportedCases: { x: 195, y: 292 },
-  HospitalStrain: { x: 455, y: 292 },
+  ReportedCases: { x: 75, y: 292 },
+  SuspectedCases: { x: 215, y: 292 },
+  FieldVectorSignal: { x: 355, y: 292 },
+  HospitalStrain: { x: 495, y: 292 },
 }
 
-export function UncertaintyView({ topology }: UncertaintyViewProps) {
-  const [selectedZone, setSelectedZone] = useState('ZONE_SLUM_LAKE')
-  const [rainfall, setRainfall] = useState(62)
-  const [temp, setTemp] = useState(28.5)
-  const [humidity, setHumidity] = useState(84)
-  const [breteau, setBreteau] = useState(38)
-  const [mobility, setMobility] = useState(0.28)
-  const [clinicAccess, setClinicAccess] = useState(0.28)
-  const [reportedCases, setReportedCases] = useState(3)
-  const [underMult, setUnderMult] = useState(4.8)
+export function UncertaintyView({ topology, snapshot }: UncertaintyViewProps) {
+  const wardData = topology.zones.find((zone) => zone.zone_id === snapshot.zone_id)
+  const strongestInbound = (ward: string) => Math.max(0, ...topology.mobility_edges.filter((edge) => edge.target === ward).map((edge) => edge.probability))
+  const [selectedZone, setSelectedZone] = useState(snapshot.zone_id)
+  const [rainfall, setRainfall] = useState(snapshot.rainfall_mm)
+  const [temp, setTemp] = useState(snapshot.temp_c)
+  const [humidity, setHumidity] = useState(snapshot.humidity_pct)
+  const [breteau, setBreteau] = useState(snapshot.breteau_index)
+  const [mobility, setMobility] = useState(() => strongestInbound(snapshot.zone_id))
+  const [clinicAccess, setClinicAccess] = useState(wardData?.clinic_access_ratio ?? .5)
+  const [reportedCases, setReportedCases] = useState<number | null>(snapshot.report_missing ? null : snapshot.confirmed_cases)
+  const [underMult, setUnderMult] = useState(wardData?.underreporting_factor ?? 1)
 
   const handleSelectZonePreset = (zid: string) => {
     setSelectedZone(zid)
@@ -45,6 +50,7 @@ export function UncertaintyView({ topology }: UncertaintyViewProps) {
       setUnderMult(demo.underreporting_factor)
       setBreteau(demo.initial_breteau)
       setReportedCases(demo.initial_cases)
+      setMobility(strongestInbound(zid))
     }
   }
 
@@ -57,8 +63,9 @@ export function UncertaintyView({ topology }: UncertaintyViewProps) {
     mobility_influx: mobility,
     clinic_access_ratio: clinicAccess,
     daily_reported_cases: reportedCases,
+    suspected_cases: selectedZone === snapshot.zone_id ? snapshot.suspected_cases : null,
     underreporting_factor: underMult,
-  }, signal), [selectedZone, rainfall, temp, humidity, breteau, mobility, clinicAccess, reportedCases, underMult])
+  }, signal), [selectedZone, rainfall, temp, humidity, breteau, mobility, clinicAccess, reportedCases, underMult, snapshot.zone_id, snapshot.suspected_cases])
   const inference = useModuleResult(requestInference)
   const res = inference.data
 
@@ -154,7 +161,7 @@ export function UncertaintyView({ topology }: UncertaintyViewProps) {
                     <div className="mt-1 text-xl font-bold tabular-nums">
                       {res.estimated_true_cases}{' '}
                       <span className="text-xs font-normal text-muted-foreground">
-                        (vs {reportedCases} rep)
+                        (confirmed report: {reportedCases ?? 'missing'})
                       </span>
                     </div>
                   </div>
@@ -222,11 +229,11 @@ export function UncertaintyView({ topology }: UncertaintyViewProps) {
               <div className="space-y-1">
                 <div className="flex justify-between text-xs">
                   <span>Daily Reported Hospital Cases</span>
-                  <span className="tabular-nums font-semibold">{reportedCases} cases</span>
+                  <span className="tabular-nums font-semibold">{reportedCases == null ? 'Missing' : `${reportedCases} cases`}</span>
                 </div>
                 <Slider
                   thumbLabel="Reported cases"
-                  value={[reportedCases]}
+                  value={[reportedCases ?? 0]}
                   min={0}
                   max={45}
                   step={1}

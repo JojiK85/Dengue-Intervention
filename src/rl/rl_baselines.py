@@ -92,11 +92,12 @@ def evaluate_all_policies(
     sarsa_agent: Optional[TabularRLAgent] = None,
     seeds: Optional[List[int]] = None,
     output_dir: Optional[Path] = None,
+    *,
+    save_artifacts: bool = True,
 ) -> pd.DataFrame:
     """Compare Q-Learning and SARSA against classical non-RL baselines."""
     eval_seeds = seeds or [101, 202, 303, 404, 505]
     out_dir = output_dir or (Path(__file__).resolve().parents[2] / "outputs" / "tables")
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     rows = [
         _evaluate_policy("Q-Learning (Trained)", lambda env, s, d: q_agent.select_actions_for_city(s, explore=False), eval_seeds),
@@ -112,5 +113,7 @@ def evaluate_all_policies(
     ])
 
     df = pd.DataFrame(rows)
-    df.to_csv(out_dir / "rl_baseline_comparison.csv", index=False)
+    if save_artifacts:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        df.to_csv(out_dir / "rl_baseline_comparison.csv", index=False)
     return df

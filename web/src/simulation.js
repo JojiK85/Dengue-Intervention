@@ -1,23 +1,17 @@
-export const baseline = {
-  day: 6, ward: 'ZONE_NORTH', kits: 350, teams: 5, beds: 80, policy: 'q_learning',
-  unavailable_hospital: '', confirmed_cases: '', breteau_index: '', rainfall_mm: '',
-  bed_occupancy_pct: '', report: '', use_gemini: false,
-};
+const observationKeys = ['confirmed_cases', 'suspected_cases', 'breteau_index', 'rainfall_mm', 'temperature_c', 'humidity_pct',
+  'bed_occupancy_pct', 'follow_up_breteau_index'];
 
-export const presets = {
-  'Daily baseline': {},
-  'Sudden case surge': { day: 1, confirmed_cases: 65 },
-  'Possible under-reporting': { day: 2, ward: 'ZONE_SOUTH', confirmed_cases: 2, breteau_index: 34, rainfall_mm: 55 },
-  'Mosquito-density spike': { day: 3, ward: 'ZONE_EAST', breteau_index: 48 },
-  'Heavy rainfall': { day: 4, rainfall_mm: 85 },
-  'Diagnostic-kit shortage': { day: 5, kits: 30 },
-  'Field-team outage': { teams: 1 },
-  'Hospital crowding': { ward: 'ZONE_CENTRAL', bed_occupancy_pct: 100, unavailable_hospital: 'HOSP_CIVIL_CENTRAL' },
-  'Unverified citizen report': {
-    day: 8, ward: 'ZONE_WEST', confirmed_cases: 1,
-    report: 'WhatsApp forwarded message: hundreds dying in West Ward; someone said a lockdown is coming.',
-  },
-};
+export function scenarioForm(defaults, changes = {}) {
+  const { observations, ...inputs } = { ...defaults, ...changes };
+  return {
+    ...inputs,
+    citywide_rainfall_mm: inputs.citywide_rainfall_mm ?? '',
+    spraying_units: inputs.spraying_units ?? '',
+    unavailable_hospital: inputs.unavailable_hospital ?? '',
+    report_missing: observations.report_missing ?? false,
+    ...Object.fromEntries(observationKeys.map((key) => [key, observations[key] ?? ''])),
+  };
+}
 
 export const wardNames = {
   ZONE_CENTRAL: 'Central', ZONE_NORTH: 'North', ZONE_SOUTH: 'South',
@@ -64,12 +58,19 @@ export async function api(path, options = {}) {
 }
 
 export function simulate(form, signal) {
-  const { confirmed_cases, breteau_index, rainfall_mm, bed_occupancy_pct, ...inputs } = form;
-  const observations = Object.fromEntries(
-    Object.entries({ confirmed_cases, breteau_index, rainfall_mm, bed_occupancy_pct })
-      .filter(([, value]) => value !== '')
-      .map(([key, value]) => [key, Number(value)]),
-  );
+  const inputs = { ...form };
+  const observations = { report_missing: inputs.report_missing };
+  delete inputs.report_missing;
+  for (const key of observationKeys) {
+    const value = inputs[key];
+    delete inputs[key];
+    if (value !== '' && !(key === 'confirmed_cases' && observations.report_missing)) {
+      observations[key] = Number(value);
+    }
+  }
+  for (const key of ['citywide_rainfall_mm', 'spraying_units']) {
+    inputs[key] = inputs[key] === '' ? null : Number(inputs[key]);
+  }
   return api('simulate', {
     method: 'POST', signal,
     body: JSON.stringify({ ...inputs, observations, unavailable_hospital: inputs.unavailable_hospital || null }),

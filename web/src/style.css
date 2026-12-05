@@ -92,7 +92,19 @@ textarea { resize: vertical; line-height: 1.45; }
 .readings dd small { font-size: .82rem; font-weight: 500; letter-spacing: 0; color: var(--muted); }
 .compact dd { font-size: 1.25rem; letter-spacing: -.025em; }
 .readings, table, .state-bins { font-variant-numeric: tabular-nums; }
-.table-wrap { overflow-x: auto; }
+.table-wrap { container-type: inline-size; min-width: 0; }
+.table-wrap :is(th, td) { overflow-wrap: anywhere; }
+.table-label { display: none; }
+
+@container (width < 34rem) {
+  .table-wide :is(table, tbody) { display: block; }
+  .table-wide thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .table-wide tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .75rem; }
+  .table-wide tbody th { grid-column: 1 / -1; }
+  .table-wide tbody td { min-width: 0; }
+  .table-wide tbody td:last-child:nth-child(even) { grid-column: 1 / -1; }
+  .table-wide .table-label { display: block; margin-bottom: .125rem; color: var(--muted); }
+}
 table { border-collapse: collapse; width: 100%; text-align: left; font-size: .87rem; }
 thead { background: #f1f3ea; }
 th, td { padding: 10px 11px; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -169,10 +181,8 @@ tbody td { color: #263c30; }
   .readings dd { font-size: 1.35rem; }
   .readings dd small { font-size: .68rem; }
   .compact dd { font-size: 1rem; }
-  .table-wrap table { min-width: 345px; }
-  .table-wrap[aria-label="Ward risk register"] table { min-width: 0; }
-  .table-wrap[aria-label="Ward risk register"] :is(th, td) { padding-inline: 4px; }
-  .table-wrap[aria-label="Ward risk register"] :is(.ward-button small, .risk-track) { display: none; }
+  .table-wrap :is(th, td) { padding-inline: 6px; }
+  .table-wrap :is(.ward-button small, .risk-track) { display: none; }
   .state-bins { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .section-heading { align-items: start; flex-direction: column; }
 }

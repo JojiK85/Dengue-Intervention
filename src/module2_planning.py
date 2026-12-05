@@ -79,7 +79,7 @@ def create_dengue_action_catalog(zone: str) -> Dict[str, ActionSchema]:
         "laboratory_testing": ActionSchema(
             name=f"laboratory_testing_{zone}", zone=zone,
             preconditions={f"fever_cases_monitored_{zone}"},
-            add_effects={f"cases_serotyped_{zone}", f"outbreak_confirmed_{zone}"},
+            add_effects={f"lab_evidence_available_{zone}"},
             duration_days=1, required_kits=25, cost_inr=7000.0
         ),
         "public_awareness": ActionSchema(
@@ -90,14 +90,14 @@ def create_dengue_action_catalog(zone: str) -> Dict[str, ActionSchema]:
         ),
         "hospital_preparation": ActionSchema(
             name=f"hospital_preparation_{zone}", zone=zone,
-            preconditions={f"outbreak_confirmed_{zone}"},
+            preconditions={f"lab_evidence_available_{zone}"},
             add_effects={f"surge_beds_mobilized_{zone}", f"triage_active_{zone}"},
             duration_days=1, required_beds=10, cost_inr=12000.0
         ),
         "follow_up_assessment": ActionSchema(
             name=f"follow_up_assessment_{zone}", zone=zone,
-            preconditions={f"adult_vectors_reduced_{zone}", f"breeding_containers_cleared_{zone}"},
-            add_effects={f"zone_transmission_contained_{zone}"},
+            preconditions={f"breeding_containers_cleared_{zone}"},
+            add_effects={f"follow_up_recorded_{zone}"},
             duration_days=1, required_teams=1, cost_inr=3500.0
         )
     }
@@ -218,23 +218,17 @@ class InterventionPlanner:
             full_plan.extend(zone_plan)
         return full_plan
 
-    def analyze_parallel_stages(self, plan: List[ActionSchema]) -> List[Dict[str, Any]]:
+    def analyze_parallel_stages(self, plan: List[ActionSchema], available_teams: int = 4) -> List[Dict[str, Any]]:
         stages: List[List[ActionSchema]] = []
+        produced_at: Dict[str, int] = {}
         for action in plan:
-            placed = False
-            for stage in stages:
-                team_conflict = (action.required_teams > 0 and sum(a.required_teams for a in stage) >= 4)
-                causal_conflict = any(
-                    not action.preconditions.isdisjoint(a.add_effects) or
-                    not a.preconditions.isdisjoint(action.add_effects)
-                    for a in stage
-                )
-                if not team_conflict and not causal_conflict:
-                    stage.append(action)
-                    placed = True
-                    break
-            if not placed:
-                stages.append([action])
+            stage = max((produced_at.get(pre, -1) + 1 for pre in action.preconditions), default=0)
+            while stage < len(stages) and sum(a.required_teams for a in stages[stage]) + action.required_teams > available_teams:
+                stage += 1
+            if stage == len(stages):
+                stages.append([])
+            stages[stage].append(action)
+            produced_at.update(dict.fromkeys(action.add_effects, stage))
 
         formatted_stages = []
         for i, stage in enumerate(stages, 1):
@@ -248,21 +242,27 @@ class InterventionPlanner:
             })
         return formatted_stages
 
-    def build_cpm_schedule(self, plan: List[ActionSchema]) -> Tuple[List[CPMTask], List[str], float]:
+    def build_cpm_schedule(
+        self, plan: List[ActionSchema], stages: Optional[List[Dict[str, Any]]] = None
+    ) -> Tuple[List[CPMTask], List[str], float]:
         tasks: List[CPMTask] = []
         action_producers: Dict[str, str] = {}
         for i, act in enumerate(plan, 1):
             tid = f"T{i}_{act.name}"
-            for eff in act.add_effects:
-                action_producers[eff] = tid
-
-        for i, act in enumerate(plan, 1):
-            tid = f"T{i}_{act.name}"
-            deps = [action_producers[pre] for pre in act.preconditions if pre in action_producers and action_producers[pre] != tid]
+            deps = sorted({action_producers[pre] for pre in act.preconditions if pre in action_producers})
             tasks.append(CPMTask(
                 task_id=tid, duration=float(act.duration_days), dependencies=deps,
-                zone=act.zone, action_type=act.name.split("_")[0]
+                zone=act.zone, action_type=act.name.removesuffix(f"_{act.zone}")
             ))
+            action_producers.update(dict.fromkeys(act.add_effects, tid))
+        if stages:
+            tasks_by_name = {action.name: task for action, task in zip(plan, tasks)}
+            previous_tasks = []
+            for stage in stages:
+                current_tasks = [tasks_by_name[action["name"]] for action in stage["actions"]]
+                for task in current_tasks:
+                    task.dependencies = sorted(set(task.dependencies) | set(previous_tasks))
+                previous_tasks = [task.task_id for task in current_tasks]
         return CriticalPathAnalyzer.compute_critical_path(tasks)
 
     def export_plan_artifacts(
@@ -298,6 +298,12 @@ class OnlineExecutionMonitor:
     def __init__(self, target_zones: List[str]):
         self.target_zones = target_zones
         self.catalogs = {z: create_dengue_action_catalog(z) for z in target_zones}
+
+    def assess_follow_up(self, baseline: float, follow_up: float) -> Dict[str, Any]:
+        # These thresholds are evaluation criteria for the synthetic exercise.
+        target = min(20.0, baseline * 0.80)
+        return {"baseline": baseline, "observed": follow_up, "target": round(target, 2),
+                "status": "target_met" if follow_up <= target else "reassessment_needed"}
 
     def execute_with_monitoring(
         self,
@@ -377,12 +383,13 @@ class OnlineExecutionMonitor:
             remedy = f"Suspended outdoor adulticide spraying; redirected teams to indoor source reduction and water drainage clearance."
             repaired = []
             for s in remaining_stages:
-                filtered_actions = [
-                    catalog["mosquito_source_reduction"].to_dict() if "chemical_spraying" in act["name"] else act
-                    for act in s["actions"]
-                ]
+                filtered_actions = [act for act in s["actions"] if not act["name"].startswith("chemical_spraying_")]
                 s_copy = dict(s)
                 s_copy["actions"] = filtered_actions
+                s_copy["concurrent_actions_count"] = len(filtered_actions)
+                s_copy["total_teams_required"] = sum(action["required_teams"] for action in filtered_actions)
+                s_copy["total_kits_required"] = sum(action["required_kits"] for action in filtered_actions)
+                s_copy["total_cost_inr"] = sum(action["cost_inr"] for action in filtered_actions)
                 repaired.append(s_copy)
             return remedy, reason, repaired
 
@@ -391,10 +398,18 @@ class OnlineExecutionMonitor:
             remedy = f"Sequentialized parallel inspection tasks across consecutive stages to match available squads."
             repaired = []
             for s in remaining_stages:
-                s_copy = dict(s)
-                if s_copy["total_teams_required"] > 1:
-                    s_copy["total_teams_required"] = 1
-                repaired.append(s_copy)
+                serial = [[action] for action in s["actions"] if action["required_teams"]]
+                parallel = [action for action in s["actions"] if not action["required_teams"]]
+                if parallel:
+                    serial.insert(0, parallel)
+                for actions in serial:
+                    repaired.append({"stage_id": remaining_stages[0]["stage_id"] + len(repaired),
+                        "actions": actions, "concurrent_actions_count": len(actions),
+                        "total_teams_required": sum(action["required_teams"] for action in actions),
+                        "total_kits_required": sum(action["required_kits"] for action in actions),
+                        "total_cost_inr": sum(action["cost_inr"] for action in actions)})
+            if not repaired:
+                return remedy, reason, remaining_stages
             return remedy, reason, repaired
 
         elif event_type == "weak_efficacy":
@@ -434,9 +449,10 @@ def generate_pddl_domain() -> str:
     (breeding-containers-cleared ?z - zone)
     (vector-density-confirmed ?z - zone)
     (adult-vectors-reduced ?z - zone)
-    (outbreak-confirmed ?z - zone)
+    (lab-evidence-available ?z - zone)
     (surge-beds-mobilized ?z - zone)
-    (transmission-contained ?z - zone)
+    (community-cooperation-active ?z - zone)
+    (follow-up-recorded ?z - zone)
   )
 
   (:action surveillance
@@ -469,20 +485,25 @@ def generate_pddl_domain() -> str:
   (:action laboratory-testing
     :parameters (?z - zone)
     :precondition (surveillance-active ?z)
-    :effect (outbreak-confirmed ?z)
+    :effect (lab-evidence-available ?z)
   )
 
   (:action hospital-preparation
     :parameters (?z - zone)
-    :precondition (outbreak-confirmed ?z)
+    :precondition (lab-evidence-available ?z)
     :effect (surge-beds-mobilized ?z)
+  )
+
+  (:action public-awareness
+    :parameters (?z - zone)
+    :precondition (zone-active ?z)
+    :effect (community-cooperation-active ?z)
   )
 
   (:action follow-up-assessment
     :parameters (?z - zone)
-    :precondition (and (adult-vectors-reduced ?z)
-                       (breeding-containers-cleared ?z))
-    :effect (transmission-contained ?z)
+    :precondition (breeding-containers-cleared ?z)
+    :effect (follow-up-recorded ?z)
   )
 )
 """
@@ -490,7 +511,7 @@ def generate_pddl_domain() -> str:
 def generate_pddl_problem(zones: List[str]) -> str:
     zone_objs = " ".join(f"{z} - zone" for z in zones)
     inits = "\n    ".join(f"(zone-active {z})" for z in zones)
-    goals = "\n    ".join(f"(transmission-contained {z})" for z in zones)
+    goals = "\n    ".join(f"(follow-up-recorded {z})" for z in zones)
     return f""";;; Dengue Intervention Problem Instance
 ;;; Target Wards: {', '.join(zones)}
 

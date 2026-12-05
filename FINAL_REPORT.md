@@ -18,6 +18,8 @@ This project delivers an end-to-end, 5-module Artificial Intelligence decision-s
 
 ## 3. Verified Benchmark & Test Results
 
+The figures below describe the archived course submission. The current application runs the expanded test suite with `python -m pytest -q` from the repository root. Use **Compare Scenarios** for live baseline/stress results and **Learning Policy** for the current policy benchmark.
+
 ### 3.1 Automated Test Suite (`pytest`)
 - Command: `python -m pytest final_project/tests -o pythonpath=final_project -v`
 - Result: **29 passed** (`test_all.py`: 24 tests for Modules 1–3; `test_rl_and_agents.py`: 5 tests for Modules 4–5).
@@ -34,7 +36,7 @@ From `final_project/outputs/tables/rl_baseline_comparison.csv`:
 | No-Intervention | 112.47 | 26.92 | 288.55 | 0.572 | 0.0 | 18.00 |
 
 ### 3.3 All 8 Mandatory Public-Health Stress Scenarios
-All 8 scenarios in `final_project/outputs/tables/all_scenarios_summary.csv` completed with `SUCCESS` status, including Scenario 8 (`Misleading Citizen Reports`) with WhatsApp rumor flagging, PII redaction, and deterministic grounded English advisory generation.
+The original eight-case run is preserved in `outputs/tables/all_scenarios_summary.csv`. The current runner compares isolated baseline and stress runs using shared preset inputs and reports whether each measured criterion passed. The dashboard also provides English and Odia advisory drafts.
 
 ### 3.4 Generated Artifacts
 - **8 PNG Figures** in `final_project/outputs/plots/`: `search_comparison.png`, `csp_resource_distribution.png`, `critical_path_gantt.png`, `bayesian_posterior_risks.png`, `belief_updating_timeline.png`, `spatial_transmission_network.png`, `rl_training_and_baselines.png`, `end_to_end_pipeline_dashboard.png`.

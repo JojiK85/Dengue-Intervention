@@ -17,14 +17,16 @@ export function DashboardNav<Id extends string>({
   items,
   active,
   onSelect,
+  label = 'Dashboard views',
 }: {
   items: readonly DashboardNavItem<Id>[]
   active: Id
   onSelect: (id: Id) => void
+  label?: string
 }) {
   return (
-    <nav aria-label="Dashboard views" className="border-t border-border pt-2">
-      <ul className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:flex lg:flex-wrap">
+    <nav aria-label={label} className="border-t border-border pt-2">
+      <ul className="grid grid-cols-2 gap-1.5">
         {items.map(({ id, label, icon: Icon }) => (
           <li key={id}>
             <button
@@ -32,7 +34,7 @@ export function DashboardNav<Id extends string>({
               aria-current={active === id ? 'page' : undefined}
               onClick={() => onSelect(id)}
               className={cn(
-                'flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-left text-control font-label transition-colors lg:w-auto',
+                'flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-field px-2.5 py-1.5 text-left text-caption font-label transition-colors',
                 active === id
                   ? 'bg-primary text-primary-foreground'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground',

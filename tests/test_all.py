@@ -155,6 +155,22 @@ def test_zero_resource_edge_case(sample_city):
         assert a["kits"] == 0
         assert a["beds"] == 0
 
+
+def test_dispatch_and_bed_capacity_limits_apply_to_the_relaxed_allocation(sample_city):
+    allocator = DengueResourceAllocator(sample_city)
+    risks = dict.fromkeys(sample_city.get_zone_ids(), "RED")
+    without_fleet = allocator.allocate_resources(risks, vehicles=0, total_kits=12)
+    assert without_fleet.is_relaxed
+    assert all(row["teams"] == row["vehicles"] == row["spraying_units"] == 0
+               and row["kits"] == 2 for row in without_fleet.allocation.values())
+    for hospital in sample_city.get_hospital_ids():
+        reserved = sum(row["hospital_beds"].get(hospital, 0) for row in without_fleet.allocation.values())
+        assert reserved <= sample_city.infra_graph.nodes[hospital]["available_beds"]
+    tight_deadline = allocator.allocate_resources(risks, response_minutes=1)
+    assert any("response deadline" in detail for detail in tight_deadline.conflicts)
+    assert all(row["field_travel_time_min"] is None or row["field_travel_time_min"] <= 1
+               for row in tight_deadline.allocation.values())
+
 # ==========================================
 # MODULE 2: PLANNING & CPM TESTS (5 tests)
 # ==========================================
@@ -280,13 +296,25 @@ def test_shannon_entropy_confidence_bounds():
 # SCENARIOS AND INTEGRATION TESTS (3 tests)
 # ==========================================
 
-def test_all_eight_scenarios_execute_successfully(coordinator_fixture):
+def test_all_eight_scenarios_compare_observed_results(coordinator_fixture, tmp_path):
     runner = ScenarioRunner(coordinator_fixture)
-    df = runner.run_all_scenarios()
+    df = runner.run_all_scenarios(tmp_path)
     assert len(df) == 8
     for _, row in df.iterrows():
-        assert row["system_status"] == "SUCCESS"
+        assert row["system_status"] in {"PASS", "REVIEW"}
+        assert row["baseline_metric"]
         assert len(str(row["key_metric"])) > 0
+    assert df.set_index("name").loc["Hospital crowding", "system_status"] == "PASS"
+
+
+def test_startup_seed_keeps_existing_input_files(tmp_path):
+    from src.data_generator import generate_all_synthetic_data
+
+    path = tmp_path / "weather_surveillance.csv"
+    path.write_text("custom inputs\n", encoding="utf-8")
+    generate_all_synthetic_data(tmp_path, overwrite=False)
+    assert path.read_text(encoding="utf-8") == "custom inputs\n"
+    assert (tmp_path / "zones_demographics.csv").is_file()
 
 def test_full_coordinator_day_execution(coordinator_fixture):
     day_res = coordinator_fixture.run_day(1)

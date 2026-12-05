@@ -116,7 +116,7 @@ export function SpatialCityMap({
 
   return (
     <div className="@container relative overflow-hidden bg-[var(--city-map-land)]">
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block h-auto w-full select-none font-sans" aria-label="Bhubaneswar city road network">
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block h-auto w-full select-none font-sans" aria-label="Municipal city road network">
         <defs>
           <marker id={markerId} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
             <path d="M 0 1 L 10 5 L 0 9 Z" fill="var(--chart-blue)" />
@@ -179,8 +179,7 @@ export function SpatialCityMap({
           const label = hospital
             ? HOSPITAL_LABELS[facility.facility_id] ?? 'Hospital'
             : facility.facility_type === 'depot' ? 'Depot' : 'PCR lab'
-          const sideLabel = facility.facility_id === 'HOSP_NORTH_SUBDIV' || facility.facility_id === 'HOSP_SOUTH_GENERAL'
-          const depotLabelOnLeft = wardLabels && facility.facility_type === 'depot'
+          const labelOnLeft = facility.facility_type === 'depot' || facility.facility_id === 'HOSP_CIVIL_CENTRAL'
           const color = full ? 'var(--chart-red)' : destination ? 'var(--chart-blue)' : 'var(--chart-neutral)'
           return (
             <g key={facility.facility_id} transform={`translate(${pt.x} ${pt.y})`}>
@@ -193,10 +192,8 @@ export function SpatialCityMap({
               ) : (
                 <path d="M -2 -6 H 2 M -2 -6 V -2 L -5 5 H 5 L 2 -2 V -6 M -3 1 H 3" fill="none" stroke={color} strokeWidth={1.5} />
               )}
-              <text x={depotLabelOnLeft ? -18 : sideLabel ? 18 : 0}
-                y={depotLabelOnLeft || sideLabel ? 4 : 27}
-                textAnchor={depotLabelOnLeft ? 'end' : sideLabel ? 'start' : 'middle'}
-                className="fill-foreground text-[17px] font-heading @[30rem]:text-[13px]">
+              <text x={labelOnLeft ? -18 : 18} y={4} textAnchor={labelOnLeft ? 'end' : 'start'}
+                className="fill-foreground text-[20px] font-heading @[30rem]:text-[13px]">
                 {label}{full ? ' · Full' : ''}
               </text>
             </g>
@@ -226,11 +223,11 @@ export function SpatialCityMap({
               onMouseEnter={() => setHoveredZone(id)} onMouseLeave={() => setHoveredZone(undefined)}
               className={cn('city-map-ward', onSelectZone && 'cursor-pointer')}>
               <title>{zone.zone_name}{snap?.underreporting_flag ? ' · Suspected under-reporting' : ''}</title>
-              <circle r={22} fill="transparent" />
+              <circle r={26} fill="transparent" />
               {active && <circle r={14} fill="var(--card)" stroke="var(--chart-blue)" strokeWidth={2} />}
               <circle r={active ? 8 : 7} fill={color} stroke="var(--card)" strokeWidth={2} />
-              <text y={31} textAnchor="middle" className="fill-foreground text-[20px] font-heading @[30rem]:text-[15px]">{name}</text>
-              {sublabel && <text y={54} textAnchor="middle" className="fill-muted-foreground text-[16px] font-label @[30rem]:text-[12px]">{sublabel}</text>}
+              <text y={31} textAnchor="middle" className="fill-foreground text-[25px] font-heading @[30rem]:text-[15px]">{name}</text>
+              {sublabel && <text y={54} textAnchor="middle" className="fill-muted-foreground text-[19px] font-label @[30rem]:text-[12px]">{sublabel}</text>}
             </g>
           )
         })}

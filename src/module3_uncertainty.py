@@ -120,7 +120,7 @@ class DengueBayesianNetwork:
         node_access.set_cpt({(): {"Low": 0.40, "High": 0.60}})
         self.add_node(node_access)
 
-        node_bi = BayesNode("BreteauIndex", ["Low", "High"], ["Rainfall", "Temperature", "Humidity"])
+        node_bi = BayesNode("BreteauIndex", ["Low", "High", "VeryHigh"], ["Rainfall", "Temperature", "Humidity"])
         bi_cpt = {
             ("Low", "Optimal", "Normal"): {"Low": 0.85, "High": 0.15},
             ("Low", "Optimal", "High"): {"Low": 0.70, "High": 0.30},
@@ -131,6 +131,9 @@ class DengueBayesianNetwork:
             ("High", "Extreme", "Normal"): {"Low": 0.75, "High": 0.25},
             ("High", "Extreme", "High"): {"Low": 0.45, "High": 0.55},
         }
+        for distribution in bi_cpt.values():
+            distribution["VeryHigh"] = distribution["High"] * .25
+            distribution["High"] *= .75
         node_bi.set_cpt(bi_cpt)
         self.add_node(node_bi)
 
@@ -140,6 +143,8 @@ class DengueBayesianNetwork:
             ("Low", "High"): {"Low": 0.55, "Moderate": 0.35, "High": 0.10},
             ("High", "Low"): {"Low": 0.20, "Moderate": 0.45, "High": 0.35},
             ("High", "High"): {"Low": 0.05, "Moderate": 0.25, "High": 0.70},
+            ("VeryHigh", "Low"): {"Low": 0.10, "Moderate": 0.35, "High": 0.55},
+            ("VeryHigh", "High"): {"Low": 0.02, "Moderate": 0.13, "High": 0.85},
         }
         node_risk.set_cpt(risk_cpt)
         self.add_node(node_risk)
@@ -155,6 +160,22 @@ class DengueBayesianNetwork:
         }
         node_cases.set_cpt(cases_cpt)
         self.add_node(node_cases)
+
+        suspected = BayesNode("SuspectedCases", ["Absent", "Present"], ["TrueRisk"])
+        suspected.set_cpt({
+            ("Low",): {"Absent": 0.80, "Present": 0.20},
+            ("Moderate",): {"Absent": 0.55, "Present": 0.45},
+            ("High",): {"Absent": 0.35, "Present": 0.65},
+        })
+        self.add_node(suspected)
+
+        field_signal = BayesNode("FieldVectorSignal", ["Absent", "Present"], ["TrueRisk"])
+        field_signal.set_cpt({
+            ("Low",): {"Absent": .80, "Present": .20},
+            ("Moderate",): {"Absent": .60, "Present": .40},
+            ("High",): {"Absent": .45, "Present": .55},
+        })
+        self.add_node(field_signal)
 
         node_hosp = BayesNode("HospitalStrain", ["Normal", "High"], ["TrueRisk"])
         hosp_cpt = {
@@ -248,12 +269,13 @@ class ZoneRiskEstimator:
         if "humidity_pct" in raw_features:
             evidence["Humidity"] = "High" if float(raw_features["humidity_pct"]) >= 70.0 else "Normal"
         if "breteau_index" in raw_features:
-            evidence["BreteauIndex"] = "High" if float(raw_features["breteau_index"]) >= 20.0 else "Low"
+            index = float(raw_features["breteau_index"])
+            evidence["BreteauIndex"] = "VeryHigh" if index >= 40 else "High" if index >= 20 else "Low"
         if "mobility_influx" in raw_features:
             evidence["MobilityInflux"] = "High" if float(raw_features["mobility_influx"]) >= 0.20 else "Low"
         if "clinic_access_ratio" in raw_features:
             evidence["HealthcareAccess"] = "High" if float(raw_features["clinic_access_ratio"]) >= 0.50 else "Low"
-        if "daily_reported_cases" in raw_features:
+        if not raw_features.get("report_missing") and raw_features.get("daily_reported_cases") is not None:
             c = float(raw_features["daily_reported_cases"])
             if c >= 15.0:
                 evidence["ReportedCases"] = "High"
@@ -261,6 +283,12 @@ class ZoneRiskEstimator:
                 evidence["ReportedCases"] = "Moderate"
             else:
                 evidence["ReportedCases"] = "Low"
+        if raw_features.get("suspected_cases") is not None:
+            evidence["SuspectedCases"] = "Present" if raw_features["suspected_cases"] > 0 else "Absent"
+        if raw_features.get("field_vector_signal"):
+            evidence["FieldVectorSignal"] = "Present"
+        if raw_features.get("hospital_strain_observed") is not None:
+            evidence["HospitalStrain"] = "High" if raw_features["hospital_strain_observed"] else "Normal"
         return evidence
 
     def estimate_zone_risk(self, zone_id: str, raw_features: Dict[str, Any]) -> Dict[str, Any]:
@@ -270,7 +298,7 @@ class ZoneRiskEstimator:
         p_mod = posterior_risk.get("Moderate", 0.0)
         p_low = posterior_risk.get("Low", 0.0)
 
-        reported_discrete = discrete_ev.get("ReportedCases", "Low")
+        reported_discrete = discrete_ev.get("ReportedCases")
         underreporting = (p_high >= 0.50 or (p_high + p_mod >= 0.75)) and (reported_discrete == "Low")
 
         if p_high >= 0.60:
@@ -283,7 +311,7 @@ class ZoneRiskEstimator:
             alert = "GREEN"
 
         confidence = compute_confidence_score(posterior_risk)
-        raw_cases = float(raw_features.get("daily_reported_cases", 0.0))
+        raw_cases = float(raw_features.get("daily_reported_cases") or 0.0) if reported_discrete else 0.0
         mult = float(raw_features.get("underreporting_factor", 3.0 if underreporting else 1.8))
         est_true_cases = max(raw_cases, round(raw_cases * mult, 1))
 
@@ -295,7 +323,8 @@ class ZoneRiskEstimator:
         }
 
     def evaluate_city_surveillance(
-        self, city_state: CityState, output_dir: Optional[Path] = None, *, save_artifacts: bool = True
+        self, city_state: CityState, output_dir: Optional[Path] = None, *, save_artifacts: bool = True,
+        additional_evidence: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> pd.DataFrame:
         records = []
         for zid, snap in city_state.zone_snapshots.items():
@@ -309,9 +338,12 @@ class ZoneRiskEstimator:
                 "humidity_pct": snap.humidity_pct,
                 "breteau_index": snap.breteau_index,
                 "daily_reported_cases": snap.confirmed_cases,
+                "report_missing": snap.report_missing,
+                "suspected_cases": snap.suspected_cases,
                 "clinic_access_ratio": access,
                 "underreporting_factor": mult
             }
+            raw_ev.update((additional_evidence or {}).get(zid, {}))
             res = self.estimate_zone_risk(zid, raw_ev)
             snap.risk_score = res["p_high"]
             snap.alert_level = res["alert_level"]
@@ -321,11 +353,13 @@ class ZoneRiskEstimator:
 
             records.append({
                 "zone_id": zid, "confirmed_cases": snap.confirmed_cases,
+                "report_missing": snap.report_missing, "suspected_cases": snap.suspected_cases,
                 "estimated_true_cases": snap.estimated_true_cases,
                 "breteau_index": snap.breteau_index,
                 "P_Risk_High": round(res["p_high"], 3), "P_Risk_Mod": round(res["p_mod"], 3),
                 "P_Risk_Low": round(res["p_low"], 3), "alert_level": res["alert_level"],
-                "underreporting_flag": res["underreporting_detected"], "confidence": res["confidence_score"]
+                "underreporting_flag": res["underreporting_detected"], "confidence": res["confidence_score"],
+                "evidence": res["evidence"],
             })
 
         df = pd.DataFrame(records)

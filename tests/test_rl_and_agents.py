@@ -16,11 +16,13 @@ def test_mdp_environment_schema_and_step():
     assert len(states) == 6
     assert len(ACTIONS) == 8
     for state in states.values():
-        assert len(state) == 6
+        assert len(state) == 7
+        assert state[-1] == 0
 
     actions = {w: 0 for w in states}
     next_states, reward, done, info = env.step(actions)
     assert len(next_states) == 6
+    assert all(state[-1] == 1 for state in next_states.values())
     assert isinstance(reward, float)
     assert done is False
     assert "ward_rewards" in info and "underreported_detected" in info

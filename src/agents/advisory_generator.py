@@ -1,4 +1,4 @@
-"""Calm, grounded English public-health advisory builder."""
+"""Grounded public-health advisory drafts in English and Odia."""
 
 import re
 from typing import Dict
@@ -15,6 +15,10 @@ WARD_DISPLAY_EN = {
 }
 
 PANIC_TERMS = ("deadly", "catastrophe", "outbreak confirmed", "panic", "fatal epidemic")
+WARD_DISPLAY_OR = {
+    "ZONE_CENTRAL": "କେନ୍ଦ୍ରୀୟ ୱାର୍ଡ", "ZONE_NORTH": "ଉତ୍ତର ୱାର୍ଡ", "ZONE_SOUTH": "ଦକ୍ଷିଣ ୱାର୍ଡ",
+    "ZONE_EAST": "ପୂର୍ବ ୱାର୍ଡ", "ZONE_WEST": "ପଶ୍ଚିମ ୱାର୍ଡ", "ZONE_SLUM_LAKE": "ହ୍ରଦ କୂଳ ୱାର୍ଡ",
+}
 
 
 class CitizenCommunicationAgent:
@@ -34,31 +38,38 @@ class CitizenCommunicationAgent:
         ward_en = WARD_DISPLAY_EN.get(snap.zone_id, snap.zone_id)
 
         # Avoid stating an outbreak is confirmed when surveillance confidence is low
-        if snap.confidence_score < 0.65:
+        ward_or = WARD_DISPLAY_OR.get(snap.zone_id, snap.zone_id)
+        if snap.report_missing or snap.confidence_score < 0.65:
             status_en = (
                 f"Routine surveillance update for {ward_en}: local mosquito conditions are under review. "
                 "No confirmed surge is declared while field verification continues."
             )
+            status_or = f"{ward_or}ରେ ମଶା ସମ୍ପର୍କିତ ସୂଚନା ଯାଞ୍ଚ ଚାଲିଛି। ରୋଗୀ ସଂଖ୍ୟା ବଢ଼ିଥିବା ଏପର୍ଯ୍ୟନ୍ତ ସ୍ଥିର ହୋଇନାହିଁ।"
         elif snap.risk_score >= 0.65:
             status_en = (
                 f"Preventive health notice for {ward_en}: higher mosquito breeding risk observed "
-                f"(Breteau Index {snap.breteau_index:.0f}). The proposed municipal action is "
-                f"to {recommended_action.replace('_', ' ')}."
+                f"(Breteau Index {snap.breteau_index:.0f})."
             )
+            status_or = f"{ward_or}ରେ ମଶା ବଂଶବୃଦ୍ଧିର ଆଶଙ୍କା ଅଧିକ (ବ୍ରେଟୋ ସୂଚକାଙ୍କ {snap.breteau_index:.0f})।"
         else:
             status_en = (
                 f"General prevention reminder for {ward_en}: dengue risk remains moderate to low. "
                 "Continue weekly household water checks."
             )
+            status_or = f"{ward_or}ରେ ଡେଙ୍ଗୁ ପ୍ରତିରୋଧ ପାଇଁ ପ୍ରତି ସପ୍ତାହରେ ଘର ଚାରିପାଖରେ ଜମା ପାଣି ଯାଞ୍ଚ କରନ୍ତୁ।"
 
         steps_en = (
             "1) Empty and scrub coolers, pots, and tyres once a week. "
             "2) Keep overhead tanks tightly covered. "
-            "3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days."
+            "3) Use mosquito nets or repellents. Contact a local clinic for guidance if you feel unwell."
         )
+        steps_or = ("୧) ପ୍ରତି ସପ୍ତାହରେ କୁଲର, ପାତ୍ର ଓ ଟାୟାରରୁ ପାଣି ଖାଲି କରି ସଫା କରନ୍ତୁ। "
+                    "୨) ପାଣି ଟାଙ୍କି ଢାଙ୍କି ରଖନ୍ତୁ। ୩) ମଶାରି କିମ୍ବା ମଶା ଘଉଡ଼ାଇବା ଉପାୟ ବ୍ୟବହାର କରନ୍ତୁ। "
+                    "ଅସୁସ୍ଥ ଲାଗିଲେ ସ୍ଥାନୀୟ ସ୍ୱାସ୍ଥ୍ୟକେନ୍ଦ୍ରର ପରାମର୍ଶ ନିଅନ୍ତୁ।")
 
         return {
             "ward_id": snap.zone_id,
             "english_advisory": self._sanitize_text(f"{status_en} Preventive steps: {steps_en}"),
+            "odia_advisory": f"{status_or} {steps_or}",
             "provenance": f"Module3:risk={snap.risk_score:.2f},conf={snap.confidence_score:.2f};Module4:{recommended_action}",
         }

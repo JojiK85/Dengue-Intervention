@@ -7,6 +7,13 @@ import type {
   SearchCompareResponse,
   UncertaintyInferResponse,
 } from '@/types/dengue'
+import type { GeminiCheck, PolicyBenchmark, ScenarioInput, SimulationConfig, SimulationRun } from '@/types/simulation'
+
+export class UnexpectedApiResponse extends Error {
+  constructor() {
+    super('The server returned a web page instead of API data. Restart the dashboard server and retry.')
+  }
+}
 
 async function apiRequest<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -17,11 +24,22 @@ async function apiRequest<T>(url: string, options?: RequestInit): Promise<T> {
     const detail = await res.text()
     throw new Error(`API ${res.status}: ${detail}`)
   }
+  if (res.headers.get('content-type')?.includes('text/html')) throw new UnexpectedApiResponse()
   return res.json() as Promise<T>
 }
 
 export const dengueApi = {
   getTopology: () => apiRequest<CityTopology>('/api/city/topology'),
+
+  getSimulationConfig: (signal: AbortSignal) => apiRequest<SimulationConfig>('/api/config?include_benchmark=false', { signal }),
+
+  getPolicyBenchmark: (signal: AbortSignal) => apiRequest<PolicyBenchmark[]>('/api/policies/benchmark', { signal }),
+
+  runSimulation: (input: Partial<ScenarioInput>, signal: AbortSignal) =>
+    apiRequest<SimulationRun>('/api/simulate', { method: 'POST', body: JSON.stringify(input), signal }),
+
+  checkGemini: (signal: AbortSignal) =>
+    apiRequest<GeminiCheck>('/api/gemini/check', { method: 'POST', signal }),
 
   getTimeline: (refresh = false) =>
     apiRequest<{ total_days: number; days: DailySimulationState[] }>(
@@ -60,6 +78,10 @@ export const dengueApi = {
     available_teams: number
     total_kits: number
     total_beds: number
+    vehicles?: number
+    spraying_units?: number | null
+    response_minutes?: number
+    saturated_hospitals?: string[]
   }, signal?: AbortSignal) =>
     apiRequest<CspAllocationResult>('/api/csp/allocate', {
       method: 'POST',
@@ -88,7 +110,8 @@ export const dengueApi = {
     breteau_index: number
     mobility_influx: number
     clinic_access_ratio: number
-    daily_reported_cases: number
+    daily_reported_cases: number | null
+    suspected_cases?: number | null
     underreporting_factor: number
   }, signal?: AbortSignal) =>
     apiRequest<UncertaintyInferResponse>('/api/uncertainty/infer', {

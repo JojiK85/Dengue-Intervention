@@ -69,6 +69,8 @@ export interface ZoneSnapshot {
   alert_level: AlertLevel
   underreporting_flag: boolean
   confidence_score: number
+  report_missing?: boolean
+  suspected_cases?: number | null
 }
 
 export interface HospitalStatus {
@@ -80,7 +82,8 @@ export interface HospitalStatus {
 
 export interface CspAllocationResult {
   status: 'FEASIBLE' | 'INFEASIBLE_RELAXED'
-  allocation: Record<string, { teams: number; kits: number; beds: number }>
+  allocation: Record<string, { teams: number; kits: number; beds: number; vehicles?: number; spraying_units?: number;
+    field_travel_time_min?: number | null; hospital_beds?: Record<string, number>; field_path?: string[] }>
   conflicts: string[]
   is_relaxed: boolean
 }
@@ -163,7 +166,7 @@ export interface DailySimulationState {
 export interface SearchAlgorithmResult {
   algorithm: string
   path: string[]
-  cost: number
+  cost: number | null
   nodes_expanded: number
   execution_time_us: number
 }
@@ -232,4 +235,5 @@ export interface ScenarioRow {
   module_response: string
   system_status: string
   key_metric: string
+  baseline_metric: string
 }

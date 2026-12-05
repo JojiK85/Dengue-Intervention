@@ -17,6 +17,8 @@ if str(ROOT_DIR) not in sys.path:
 
 from src.city_state import CityState, get_project_root, setup_logger
 from src.coordinator import AdaptiveDengueCoordinator, generate_deterministic_sitrep
+from src.dashboard_api import simulation_router, trained_policy
+from src.scenario_inputs import SimulationRequest, input_limits
 from src.data_generator import generate_all_synthetic_data
 from src.module1_csp import DengueResourceAllocator
 from src.module1_search import (
@@ -35,19 +37,20 @@ logger = setup_logger("api_server")
 app = FastAPI(
     title="Adaptive Dengue Surveillance & Intervention EOC API",
     version="1.0.0",
-    description="REST wrapper for Modules 1-3 (Search & CSP, Classical Planning/CPM, Bayesian Uncertainty)",
+    description="Module analyses and integrated five-module simulations.",
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=r"^http://(?:localhost|127\.0\.0\.1)(?::\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(simulation_router)
 
 # Ensure baseline synthetic CSVs exist on startup
-generate_all_synthetic_data()
+generate_all_synthetic_data(overwrite=False)
 
 _TIMELINE_CACHE: Optional[List[Dict[str, Any]]] = None
 
@@ -210,6 +213,10 @@ class SearchCompareRequest(BaseModel):
     day: int = Field(default=14, ge=1, le=30)
 
 
+_INPUT_LIMITS = input_limits()
+_SCENARIO_DEFAULTS = SimulationRequest()
+
+
 class CspAllocateRequest(BaseModel):
     zone_risks: Dict[str, str] = Field(
         default_factory=lambda: {
@@ -221,9 +228,14 @@ class CspAllocateRequest(BaseModel):
             "ZONE_WEST": "GREEN",
         }
     )
-    available_teams: int = Field(default=5, ge=0, le=20)
-    total_kits: int = Field(default=350, ge=0, le=2000)
-    total_beds: int = Field(default=80, ge=0, le=500)
+    available_teams: int = Field(default=_SCENARIO_DEFAULTS.teams, ge=0, le=_INPUT_LIMITS["teams"]["max"])
+    total_kits: int = Field(default=_SCENARIO_DEFAULTS.kits, ge=0, le=_INPUT_LIMITS["kits"]["max"])
+    total_beds: int = Field(default=_SCENARIO_DEFAULTS.beds, ge=0, le=_INPUT_LIMITS["beds"]["max"])
+    vehicles: int = Field(default=_SCENARIO_DEFAULTS.vehicles, ge=0, le=_INPUT_LIMITS["vehicles"]["max"])
+    spraying_units: int | None = Field(default=None, ge=0, le=_INPUT_LIMITS["spraying_units"]["max"])
+    response_minutes: int = Field(default=_SCENARIO_DEFAULTS.response_minutes,
+                                  ge=_INPUT_LIMITS["response_minutes"]["min"], le=_INPUT_LIMITS["response_minutes"]["max"])
+    saturated_hospitals: List[str] = Field(default_factory=list)
 
 
 class PlanningReplanRequest(BaseModel):
@@ -242,7 +254,8 @@ class UncertaintyInferRequest(BaseModel):
     breteau_index: float = Field(default=38.0, ge=0.0, le=120.0)
     mobility_influx: float = Field(default=0.28, ge=0.0, le=1.0)
     clinic_access_ratio: float = Field(default=0.28, ge=0.0, le=1.0)
-    daily_reported_cases: float = Field(default=3.0, ge=0.0, le=500.0)
+    daily_reported_cases: float | None = Field(default=3.0, ge=0.0, le=500.0)
+    suspected_cases: int | None = Field(default=None, ge=0, le=100000)
     underreporting_factor: float = Field(default=4.8, ge=1.0, le=10.0)
 
 
@@ -355,12 +368,19 @@ def compare_search_algorithms(req: SearchCompareRequest) -> Dict[str, Any]:
 @app.post("/api/csp/allocate")
 def run_csp_allocation(req: CspAllocateRequest) -> Dict[str, Any]:
     city = CityState()
+    for node in req.saturated_hospitals:
+        if node not in city.get_hospital_ids():
+            raise HTTPException(status_code=422, detail="Choose an available hospital.")
+        city.infra_graph.nodes[node]["available_beds"] = 0
     allocator = DengueResourceAllocator(city)
     result = allocator.allocate_resources(
         zone_risks=req.zone_risks,
         available_teams=req.available_teams,
         total_kits=req.total_kits,
         total_beds=req.total_beds,
+        vehicles=req.vehicles,
+        spraying_units=req.spraying_units,
+        response_minutes=req.response_minutes,
     )
     return result.to_dict()
 
@@ -377,13 +397,14 @@ def run_planning_and_replan(req: PlanningReplanRequest) -> Dict[str, Any]:
             f"breeding_containers_cleared_{z}",
             f"adult_vectors_reduced_{z}",
             f"surge_beds_mobilized_{z}",
+            f"follow_up_recorded_{z}",
         }
         for z in valid_zones
     }
 
     plan = planner.build_multi_zone_plan(initial_state, goals_by_zone, req.weather)
     stages = planner.analyze_parallel_stages(plan)
-    cpm_tasks, critical_path, duration = planner.build_cpm_schedule(plan)
+    cpm_tasks, critical_path, duration = planner.build_cpm_schedule(plan, stages)
 
     replan_trace = None
     if req.disruption_type:
@@ -420,6 +441,7 @@ def infer_bayesian_risk(req: UncertaintyInferRequest) -> Dict[str, Any]:
         "mobility_influx": req.mobility_influx,
         "clinic_access_ratio": req.clinic_access_ratio,
         "daily_reported_cases": req.daily_reported_cases,
+        "suspected_cases": req.suspected_cases,
         "underreporting_factor": req.underreporting_factor,
     }
     res = estimator.estimate_zone_risk(req.zone_id, raw_features)
@@ -446,7 +468,7 @@ def infer_bayesian_risk(req: UncertaintyInferRequest) -> Dict[str, Any]:
 @app.post("/api/scenarios/run")
 def run_stress_scenarios() -> Dict[str, Any]:
     city = CityState()
-    coordinator = AdaptiveDengueCoordinator(city)
+    coordinator = AdaptiveDengueCoordinator(city, rl_agent=trained_policy("q_learning"))
     runner = ScenarioRunner(coordinator)
     with tempfile.TemporaryDirectory() as tmpdir:
         df = runner.run_all_scenarios(output_dir=Path(tmpdir))
@@ -454,7 +476,7 @@ def run_stress_scenarios() -> Dict[str, Any]:
 
 
 # Optional production SPA mount when frontend/dist exists
-_FRONTEND_DIST = get_project_root() / "frontend" / "dist"
+_FRONTEND_DIST = (get_project_root() / "frontend" / "dist").resolve()
 if _FRONTEND_DIST.exists():
     assets_dir = _FRONTEND_DIST / "assets"
     if assets_dir.exists():
@@ -462,7 +484,11 @@ if _FRONTEND_DIST.exists():
 
     @app.get("/{full_path:path}")
     def serve_spa(full_path: str) -> FileResponse:
-        candidate = _FRONTEND_DIST / full_path
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API route not found.")
+        candidate = (_FRONTEND_DIST / full_path).resolve()
+        if not candidate.is_relative_to(_FRONTEND_DIST):
+            raise HTTPException(status_code=404, detail="File not found.")
         if full_path and candidate.exists() and candidate.is_file():
             return FileResponse(str(candidate))
         return FileResponse(str(_FRONTEND_DIST / "index.html"))

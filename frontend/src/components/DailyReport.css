@@ -116,10 +116,6 @@ body:has(> .daily-report-dialog[open]) {
   text-align: start;
 }
 
-.daily-report-table[tabindex] table {
-  min-width: 24rem;
-}
-
 .daily-report-table :is(td, th) {
   padding: 0.5rem 0.65rem;
   border-bottom: 1px solid var(--border);

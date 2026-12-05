@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Ambulance, ArrowLeft, CircleAlert, Pause, Play, RotateCcw } from 'lucide-react'
 import { dengueApi } from '@/api/client'
 import { SpatialCityMap, type CityMapLayer } from '@/components/SpatialCityMap'
@@ -10,11 +10,13 @@ import type { CityTopology, DailySimulationState, RoutingAction } from '@/types/
 
 interface CityRouteSimulationProps {
   topology: CityTopology
-  state: DailySimulationState
+  state: Pick<DailySimulationState, 'day' | 'zones' | 'hospitals' | 'routing_actions'>
   origin: string
   onSelectOrigin: (zoneId: string) => void
   layer: CityMapLayer
   onLayerChange: (layer: CityMapLayer) => void
+  inspector?: ReactNode
+  highlightedZones?: string[]
 }
 
 const BEDS_REQUIRED = 2
@@ -30,7 +32,7 @@ function canPlay(route: RoutingAction | null | undefined, topology: CityTopology
     }))
 }
 
-export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, layer, onLayerChange }: CityRouteSimulationProps) {
+export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, layer, onLayerChange, inspector, highlightedZones }: CityRouteSimulationProps) {
   const initialRoute = state.routing_actions.find((item) => item.origin_zone === origin)
   const [route, setRoute] = useState<RoutingAction | null>(initialRoute ?? null)
   const [originalRoute, setOriginalRoute] = useState<RoutingAction | null>(initialRoute ?? null)
@@ -40,6 +42,20 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
   const [playing, setPlaying] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const request = useRef<AbortController>(null)
+  const [previousOrigin, setPreviousOrigin] = useState(origin)
+  if (previousOrigin !== origin) {
+    setPreviousOrigin(origin)
+    setRoute(initialRoute ?? null)
+    setOriginalRoute(initialRoute ?? null)
+    setClosedHospital(undefined)
+    setProgress(0)
+    setPlaying(false)
+    setLoading(false)
+    setError('')
+  }
+
+  useEffect(() => () => { request.current?.abort() }, [origin])
 
   const path = canPlay(route, topology) ? route.path : []
   const legs = Math.max(0, path.length - 1)
@@ -75,6 +91,9 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
     setLoading(true)
     setPlaying(false)
     setError('')
+    request.current?.abort()
+    const pending = new AbortController()
+    request.current = pending
     try {
       const result = await dengueApi.compareSearch({
         origin,
@@ -84,7 +103,8 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
         saturated_hospitals: state.hospitals
           .filter((hospital) => hospital.available_beds < BEDS_REQUIRED || hospital.facility_id === blocked)
           .map((hospital) => hospital.facility_id),
-      })
+      }, pending.signal)
+      if (pending.signal.aborted) return
       const candidate = result.best_hospital_diversion
       setRoute(candidate)
       if (!blocked) setOriginalRoute(candidate)
@@ -94,9 +114,9 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
       setProgress(0)
       setPlaying(canPlay(candidate, topology))
     } catch {
-      setError('The routing service could not complete this request. Try again.')
+      if (!pending.signal.aborted) setError('The routing service could not complete this request. Try again.')
     } finally {
-      setLoading(false)
+      if (!pending.signal.aborted) setLoading(false)
     }
   }
 
@@ -121,12 +141,12 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
   }
 
   return (
-    <Card className="mx-auto overflow-hidden lg:w-[calc(100%_-_14.5rem)]" aria-labelledby="city-map-heading">
-      <div className="grid xl:grid-cols-[minmax(0,1fr)_17rem] 2xl:grid-cols-[minmax(0,1fr)_19rem]">
+    <Card className="overflow-hidden" aria-labelledby="city-map-heading">
+      <div className={cn('grid items-start', inspector ? 'lg:grid-cols-[minmax(0,1fr)_minmax(20rem,34%)]' : 'xl:grid-cols-[minmax(0,1fr)_17rem] 2xl:grid-cols-[minmax(0,1fr)_19rem]')}>
         <section className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-gutter">
             <div>
-              <h2 id="city-map-heading" className="text-panel-title font-emphasis font-heading">Bhubaneswar city map</h2>
+              <h2 id="city-map-heading" className="text-panel-title font-emphasis font-heading">Municipal ward &amp; facility map</h2>
               <p className="text-caption text-muted-foreground">Day {state.day} · Schematic road network</p>
             </div>
             <div role="group" aria-label="Map layers" className="flex rounded-control bg-muted p-1">
@@ -149,15 +169,57 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
             previousPath={closedHospital ? originalRoute?.path : undefined}
             vehicleProgress={legs > 0 ? progress : undefined}
             layerMode={layer}
+            highlightedZones={highlightedZones}
           />
           <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-border px-4 py-2.5 text-caption text-muted-foreground sm:px-gutter">
             <span className="inline-flex items-center gap-1.5"><span className={cn('w-4 border-t-2 border-[var(--chart-blue)]', layer === 'mobility' && 'border-dashed')} />{layer === 'infra' ? 'Ambulance route' : 'Commuter flow'}</span>
             {closedHospital && layer === 'infra' && <span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-[var(--chart-neutral)]" />Original route</span>}
-            <span>Ward labels show estimated risk</span>
+            <span>Ward percentages show the probability of high risk</span>
           </div>
         </section>
 
-        <section aria-label="Route details" className="flex min-w-0 flex-col gap-4 border-t border-border bg-card p-4 sm:p-5 xl:border-t-0 xl:border-l">
+        <section aria-label={inspector ? 'Ward inspector' : 'Route details'} className={cn('min-w-0 border-t border-border bg-card', inspector ? 'lg:max-h-[min(70vh,43rem)] lg:overflow-y-auto lg:border-t-0 lg:border-l' : 'xl:border-t-0 xl:border-l')}>
+          {inspector}
+          {inspector ? <details className="border-t border-border px-4 py-2.5 sm:px-5"><summary className="cursor-pointer text-control font-heading">Ambulance routing controls</summary><div className="pt-3">{routeDetails()}</div></details> : <div className="p-4 sm:p-5">{routeDetails()}</div>}
+        </section>
+      </div>
+
+      {legs > 0 && (
+        <section aria-label="Route replay" className="space-y-3 border-t border-border bg-card px-4 py-4 sm:px-gutter">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-control font-emphasis font-heading">{closedHospital ? 'Diversion replay' : 'Route replay'}</h2>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" disabled={loading} onClick={() => seek(0)}><RotateCcw aria-hidden="true" className="size-3.5" /> Reset</Button>
+              <Button variant="secondary" size="sm" disabled={loading} onClick={togglePlayback}>
+                {isPlaying ? <Pause aria-hidden="true" className="size-3.5" /> : <Play aria-hidden="true" className="size-3.5" />}
+                {isPlaying ? 'Pause' : atEnd ? 'Replay route' : 'Play route'}
+              </Button>
+            </div>
+          </div>
+          <input type="range" min={0} max={legs} step={0.01} value={progress} disabled={loading}
+            aria-label="Route progress" aria-valuetext={`Stop ${step + 1} of ${path.length}, ${name(path[step])}`}
+            className="block h-5 w-full cursor-pointer accent-[var(--chart-blue)]"
+            onChange={(event) => seek(Number(event.target.value))} />
+          <ol className="flex flex-wrap gap-x-4 gap-y-1">
+            {path.map((id, index) => (
+              <li key={`${id}-${index}`}>
+                <button type="button" aria-current={index === step ? 'step' : undefined} disabled={loading}
+                  className={cn('flex min-h-9 cursor-pointer items-center gap-1.5 text-left text-caption', index === step ? 'font-heading text-[var(--chart-blue)]' : 'text-muted-foreground hover:text-foreground')}
+                  onClick={() => seek(index)}>
+                  <span className={cn('size-2 shrink-0 rounded-full border border-current', index <= step && 'bg-current')} />
+                  {name(id)}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </Card>
+  )
+
+  function routeDetails() {
+    return (
+        <div className="flex min-w-0 flex-col gap-3">
           <h2 className="flex items-center gap-2 text-panel-title font-emphasis font-heading"><Ambulance aria-hidden="true" className="size-5 shrink-0 text-[var(--chart-blue)]" /> Ambulance routing</h2>
           <SelectField label="Origin ward" value={origin} onChange={(event) => onSelectOrigin(event.target.value)}>
             {topology.zones.map((zone) => <option key={zone.zone_id} value={zone.zone_id}>{zone.zone_name}</option>)}
@@ -196,39 +258,7 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
               {loading ? 'Calculating route…' : legs > 0 ? 'Simulate hospital full' : 'Find route'}
             </Button>
           )}
-        </section>
-      </div>
-
-      {legs > 0 && (
-        <section aria-label="Route replay" className="space-y-3 border-t border-border bg-card px-4 py-4 sm:px-gutter">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-control font-emphasis font-heading">{closedHospital ? 'Diversion replay' : 'Route replay'}</h2>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" disabled={loading} onClick={() => seek(0)}><RotateCcw aria-hidden="true" className="size-3.5" /> Reset</Button>
-              <Button variant="secondary" size="sm" disabled={loading} onClick={togglePlayback}>
-                {isPlaying ? <Pause aria-hidden="true" className="size-3.5" /> : <Play aria-hidden="true" className="size-3.5" />}
-                {isPlaying ? 'Pause' : atEnd ? 'Replay route' : 'Play route'}
-              </Button>
-            </div>
-          </div>
-          <input type="range" min={0} max={legs} step={0.01} value={progress} disabled={loading}
-            aria-label="Route progress" aria-valuetext={`Stop ${step + 1} of ${path.length}, ${name(path[step])}`}
-            className="block h-5 w-full cursor-pointer accent-[var(--chart-blue)]"
-            onChange={(event) => seek(Number(event.target.value))} />
-          <ol className="flex flex-wrap gap-x-4 gap-y-1">
-            {path.map((id, index) => (
-              <li key={`${id}-${index}`}>
-                <button type="button" aria-current={index === step ? 'step' : undefined} disabled={loading}
-                  className={cn('flex min-h-9 cursor-pointer items-center gap-1.5 text-left text-caption', index === step ? 'font-heading text-[var(--chart-blue)]' : 'text-muted-foreground hover:text-foreground')}
-                  onClick={() => seek(index)}>
-                  <span className={cn('size-2 shrink-0 rounded-full border border-current', index <= step && 'bg-current')} />
-                  {name(id)}
-                </button>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-    </Card>
-  )
+        </div>
+    )
+  }
 }

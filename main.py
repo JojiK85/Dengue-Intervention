@@ -41,7 +41,7 @@ def main():
     print_banner()
 
     logger.info("[Step 1/6] Verifying and generating synthetic municipal surveillance data...")
-    generate_all_synthetic_data()
+    generate_all_synthetic_data(overwrite=False)
 
     logger.info("[Step 2/6] Initializing CityState Digital-Twin and Coordinator...")
     city = CityState()

@@ -13,9 +13,10 @@
     (breeding-containers-cleared ?z - zone)
     (vector-density-confirmed ?z - zone)
     (adult-vectors-reduced ?z - zone)
-    (outbreak-confirmed ?z - zone)
+    (lab-evidence-available ?z - zone)
     (surge-beds-mobilized ?z - zone)
-    (transmission-contained ?z - zone)
+    (community-cooperation-active ?z - zone)
+    (follow-up-recorded ?z - zone)
   )
 
   (:action surveillance
@@ -48,19 +49,24 @@
   (:action laboratory-testing
     :parameters (?z - zone)
     :precondition (surveillance-active ?z)
-    :effect (outbreak-confirmed ?z)
+    :effect (lab-evidence-available ?z)
   )
 
   (:action hospital-preparation
     :parameters (?z - zone)
-    :precondition (outbreak-confirmed ?z)
+    :precondition (lab-evidence-available ?z)
     :effect (surge-beds-mobilized ?z)
+  )
+
+  (:action public-awareness
+    :parameters (?z - zone)
+    :precondition (zone-active ?z)
+    :effect (community-cooperation-active ?z)
   )
 
   (:action follow-up-assessment
     :parameters (?z - zone)
-    :precondition (and (adult-vectors-reduced ?z)
-                       (breeding-containers-cleared ?z))
-    :effect (transmission-contained ?z)
+    :precondition (breeding-containers-cleared ?z)
+    :effect (follow-up-recorded ?z)
   )
 )

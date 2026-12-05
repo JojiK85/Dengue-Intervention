@@ -272,7 +272,7 @@ def generate_all_plots(city_state: CityState, output_dir: Optional[Path] = None)
         ]
         ax.legend(handles=legend_elements, loc="upper left", framealpha=0.95, edgecolor="#bdc3c7", fontsize=9)
 
-        ax.set_title("Spatial Contagion & Healthcare Infrastructure Graph (G_t)\nBhubaneswar Municipal Corporation — 6 Wards & 5 Critical Health Facilities", fontweight="bold", fontsize=12, pad=12)
+        ax.set_title("Spatial Contagion & Healthcare Infrastructure Graph (G_t)\nUrban Municipal Corporation — 6 Wards & 5 Critical Health Facilities", fontweight="bold", fontsize=12, pad=12)
         ax.set_xlim(-3.1, 3.1)
         ax.set_ylim(-3.0, 3.2)
         ax.axis("off")
