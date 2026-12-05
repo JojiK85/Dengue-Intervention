@@ -1,0 +1,120 @@
+/* Values inferred from the supplied screenshots. Dark colors and data series extend the palette. */
+@theme {
+  --font-sans: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --font-emphasis: "Inter", "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --spacing: 0.25rem;
+  --spacing-gutter: 1.5rem;
+  --spacing-section: 2rem;
+  --radius-field: 0.375rem;
+  --radius-control: 0.75rem;
+  --radius-panel: 1.5rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.125rem;
+  --text-control: 0.875rem;
+  --text-control--line-height: 1.25rem;
+  --text-panel-title: 1.125rem;
+  --text-panel-title--line-height: 1.5rem;
+  --text-page-title: clamp(1.875rem, 3vw, 2.625rem);
+  --text-page-title--line-height: 1.15;
+  --font-weight-label: 500;
+  --font-weight-heading: 600;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-field: var(--field);
+  --color-focus: var(--focus);
+  --color-ice: var(--ice);
+  --color-aqua: var(--aqua);
+  --color-lime: var(--lime);
+  --color-coral: var(--coral);
+  --shadow-panel: var(--panel-shadow);
+}
+
+:root {
+  color-scheme: light;
+  --background: #fdfdfd;
+  --foreground: #17262c;
+  --card: #ffffff;
+  --muted: #edf2f2;
+  --muted-foreground: #54585a;
+  --border: #e3e7e7;
+  --primary: #f3cb0b;
+  --primary-hover: #e8be00;
+  --primary-foreground: #211b06;
+  --secondary: #c5edf3;
+  --accent: #edf9fb;
+  --accent-foreground: #214e57;
+  --field: #fcf4f4;
+  --focus: #246777;
+  --ice: #e0f2fb;
+  --aqua: #9fd3dc;
+  --lime: #e5e69a;
+  --coral: #ff8069;
+  --panel-shadow: 0 3px 7px rgb(22 32 35 / 10%);
+  --chart-blue: #176487;
+  --chart-cyan: #12738a;
+  --chart-red: #be353e;
+  --chart-green: #087a59;
+  --chart-amber: #a45c0b;
+  --chart-neutral: #667578;
+  --map-land: #f6f8f8;
+  --map-selected: #dceaf0;
+  --map-road: #aab7bb;
+  --map-orange: #aa4d1b;
+  --city-map-land: #f2f2ec;
+  --city-map-ward: #e7eadf;
+  --city-map-boundary: #a1adb2;
+  --city-map-road: #fdfdf9;
+  --city-map-road-edge: #bec6c7;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #12191c;
+  --foreground: #eff2ef;
+  --card: #1b2529;
+  --muted: #253135;
+  --muted-foreground: #bac7c8;
+  --border: #39484d;
+  --primary: #f3cb0b;
+  --primary-hover: #ffda36;
+  --secondary: #26484f;
+  --accent: #22373c;
+  --accent-foreground: #b6e9ef;
+  --field: #30292c;
+  --focus: #8dd8e7;
+  --ice: #233f50;
+  --aqua: #30525a;
+  --lime: #484c2b;
+  --coral: #62382f;
+  --panel-shadow: 0 3px 7px rgb(0 0 0 / 23%);
+  --chart-blue: #83c4f3;
+  --chart-cyan: #78d4e8;
+  --chart-red: #fb919a;
+  --chart-green: #6dd5af;
+  --chart-amber: #ffc477;
+  --chart-neutral: #a3b4ba;
+  --map-land: #202a2d;
+  --map-selected: #263d4a;
+  --map-road: #65777c;
+  --map-orange: #ffac75;
+  --city-map-land: #202b2b;
+  --city-map-ward: #273935;
+  --city-map-boundary: #637b7e;
+  --city-map-road: #525f5e;
+  --city-map-road-edge: #39494d;
+}

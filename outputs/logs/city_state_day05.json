@@ -6,7 +6,7 @@
     "total_confirmed_cases": 23.0,
     "total_estimated_true_cases": 79.3,
     "total_beds_occupied": 126,
-    "total_diagnostic_kits_remaining": 150,
+    "total_diagnostic_kits_remaining": 30,
     "high_risk_zones": [],
     "underreporting_zones": [
       "ZONE_NORTH",
@@ -14,9 +14,11 @@
       "ZONE_SLUM_LAKE"
     ]
   },
-  "csp_status": "FEASIBLE",
-  "csp_is_relaxed": false,
-  "csp_conflicts": [],
+  "csp_status": "INFEASIBLE_RELAXED",
+  "csp_is_relaxed": true,
+  "csp_conflicts": [
+    "Diagnostic Kit Stockout: Total municipal requirement of 150 test kits exceeds inventory of 30 kits (deficit: 120)."
+  ],
   "routing_actions": [],
   "planning_stages_count": 1,
   "critical_path": [
@@ -34,12 +36,12 @@
         0,
         1,
         0,
-        1,
+        0,
         1,
         0
       ],
-      "action": "issue_awareness_campaign",
-      "q_value": 18.239
+      "action": "allocate_extra_tests",
+      "q_value": 15.929
     },
     "ZONE_NORTH": {
       "state": [
@@ -58,7 +60,7 @@
         0,
         2,
         1,
-        1,
+        0,
         1,
         1
       ],
@@ -70,7 +72,7 @@
         0,
         1,
         0,
-        1,
+        0,
         1,
         1
       ],
@@ -82,19 +84,19 @@
         0,
         0,
         0,
-        1,
+        0,
         1,
         0
       ],
-      "action": "allocate_extra_tests",
-      "q_value": 20.643
+      "action": "dispatch_surveillance_team",
+      "q_value": 16.948
     },
     "ZONE_SLUM_LAKE": {
       "state": [
         0,
         2,
         1,
-        1,
+        0,
         1,
         1
       ],
@@ -109,19 +111,19 @@
       "selected_action": "allocate_extra_tests",
       "priority": "HIGH",
       "lead_agent": "LaboratoryAgent",
-      "rationale": "Low kit stock (15) or under-reporting flagged; CSP allocated 15 kits.",
+      "rationale": "Low kit stock (0) or under-reporting flagged; CSP allocated 0 kits.",
       "provenance_tags": [
         "CityState:beds=28/60",
         "CityState:breteau=16.8",
-        "CityState:kits=15",
+        "CityState:kits=0",
         "CityState:rain_mm=19.2",
         "CityState:underreporting=False",
         "Module1:triage_routing",
-        "Module1_CSP:kits_assigned=15",
+        "Module1_CSP:kits_assigned=0",
         "Module2_CPM:critical_tasks=6",
         "Module3:confidence=0.79",
         "Module3:posterior_risk=0.00",
-        "Module4_RL:action=issue_awareness_campaign",
+        "Module4_RL:action=allocate_extra_tests",
         "Module5_Parser:reports=0"
       ]
     },
@@ -129,15 +131,15 @@
       "selected_action": "allocate_extra_tests",
       "priority": "HIGH",
       "lead_agent": "LaboratoryAgent",
-      "rationale": "Low kit stock (15) or under-reporting flagged; CSP allocated 15 kits.",
+      "rationale": "Low kit stock (0) or under-reporting flagged; CSP allocated 0 kits.",
       "provenance_tags": [
         "CityState:beds=15/40",
         "CityState:breteau=20.2",
-        "CityState:kits=15",
+        "CityState:kits=0",
         "CityState:rain_mm=19.2",
         "CityState:underreporting=False",
         "Module1:triage_routing",
-        "Module1_CSP:kits_assigned=15",
+        "Module1_CSP:kits_assigned=0",
         "Module2_CPM:critical_tasks=6",
         "Module3:confidence=0.19",
         "Module3:posterior_risk=0.11",
@@ -149,15 +151,15 @@
       "selected_action": "allocate_extra_tests",
       "priority": "HIGH",
       "lead_agent": "LaboratoryAgent",
-      "rationale": "Low kit stock (35) or under-reporting flagged; CSP allocated 35 kits.",
+      "rationale": "Low kit stock (20) or under-reporting flagged; CSP allocated 20 kits.",
       "provenance_tags": [
         "CityState:beds=35/45",
         "CityState:breteau=54.4",
-        "CityState:kits=35",
+        "CityState:kits=20",
         "CityState:rain_mm=19.2",
         "CityState:underreporting=True",
         "Module1:triage_routing",
-        "Module1_CSP:kits_assigned=35",
+        "Module1_CSP:kits_assigned=20",
         "Module2_CPM:critical_tasks=6",
         "Module3:confidence=0.03",
         "Module3:posterior_risk=0.34",
@@ -169,15 +171,15 @@
       "selected_action": "allocate_extra_tests",
       "priority": "HIGH",
       "lead_agent": "LaboratoryAgent",
-      "rationale": "Low kit stock (35) or under-reporting flagged; CSP allocated 35 kits.",
+      "rationale": "Low kit stock (0) or under-reporting flagged; CSP allocated 0 kits.",
       "provenance_tags": [
         "CityState:beds=16/20",
         "CityState:breteau=53.4",
-        "CityState:kits=35",
+        "CityState:kits=0",
         "CityState:rain_mm=19.2",
         "CityState:underreporting=True",
         "Module1:triage_routing",
-        "Module1_CSP:kits_assigned=35",
+        "Module1_CSP:kits_assigned=0",
         "Module2_CPM:critical_tasks=6",
         "Module3:confidence=0.03",
         "Module3:posterior_risk=0.34",
@@ -189,15 +191,15 @@
       "selected_action": "allocate_extra_tests",
       "priority": "HIGH",
       "lead_agent": "LaboratoryAgent",
-      "rationale": "Low kit stock (35) or under-reporting flagged; CSP allocated 35 kits.",
+      "rationale": "Low kit stock (10) or under-reporting flagged; CSP allocated 10 kits.",
       "provenance_tags": [
         "CityState:beds=22/30",
         "CityState:breteau=42.1",
-        "CityState:kits=35",
+        "CityState:kits=10",
         "CityState:rain_mm=19.2",
         "CityState:underreporting=True",
         "Module1:triage_routing",
-        "Module1_CSP:kits_assigned=35",
+        "Module1_CSP:kits_assigned=10",
         "Module2_CPM:critical_tasks=6",
         "Module3:confidence=0.03",
         "Module3:posterior_risk=0.34",
@@ -209,19 +211,19 @@
       "selected_action": "allocate_extra_tests",
       "priority": "HIGH",
       "lead_agent": "LaboratoryAgent",
-      "rationale": "Low kit stock (15) or under-reporting flagged; CSP allocated 15 kits.",
+      "rationale": "Low kit stock (0) or under-reporting flagged; CSP allocated 0 kits.",
       "provenance_tags": [
         "CityState:beds=10/35",
         "CityState:breteau=12.7",
-        "CityState:kits=15",
+        "CityState:kits=0",
         "CityState:rain_mm=19.2",
         "CityState:underreporting=False",
         "Module1:triage_routing",
-        "Module1_CSP:kits_assigned=15",
+        "Module1_CSP:kits_assigned=0",
         "Module2_CPM:critical_tasks=6",
         "Module3:confidence=0.79",
         "Module3:posterior_risk=0.00",
-        "Module4_RL:action=allocate_extra_tests",
+        "Module4_RL:action=dispatch_surveillance_team",
         "Module5_Parser:reports=0"
       ]
     }
@@ -258,5 +260,5 @@
       "provenance": "Module3:risk=0.00,conf=0.79;Module4:allocate_extra_tests"
     }
   },
-  "sitrep": "# MUNICIPAL DENGUE SITUATION REPORT (SITREP) - DAY 05\n**Jurisdiction:** Urban Municipal Corporation | **Surveillance Cycle:** Longitudinal 30-Day Simulation\n**Deterministic Decision-Support Engine:** Modules 1-3 (Search & CSP, Classical Planning, Bayesian Uncertainty)\n---\n### 1. Epidemiological Summary\n- **Total Clinically Reported Cases:** 23.0\n- **Estimated True Infection Burden:** 79.3 (accounting for under-reporting multipliers)\n- **Hospital Surge Bed Occupancy:** 126 occupied\n- **Diagnostic Test Kits Remaining:** 150\n- **High-Risk Wards (Alert ORANGE/RED):** None\n- **Latent Under-Reporting Alerts:** ZONE_NORTH, ZONE_SOUTH, ZONE_SLUM_LAKE\n\n### 2. Algorithmic Decisions & Resource Directives\n- **Module 3 (Bayesian Network):** Exact Variable Elimination inferred true outbreak risks; detected 3 under-reported sectors.\n- **Module 1 (CSP Allocator):** Allocation status: **FEASIBLE**. Enforced strict team travel times and high-risk coverage constraints.\n- **Module 2 (Intervention Planning):** Critical path activities governing schedule: `T1_surveillance_ZONE_CENTRAL, T2_surveillance_ZONE_EAST, T3_surveillance_ZONE_NORTH`.\n\n### 3. Public Health Guidance & Preventative Advisories\n\n**SPECIAL SURVEILLANCE DIRECTIVE (Under-Reporting Hotspots):**\n  - Ward ZONE_NORTH exhibits low clinic reporting despite high Breteau larval index. Active door-to-door fever screening squads dispatched to prevent unobserved contagion.\n  - Ward ZONE_SOUTH exhibits low clinic reporting despite high Breteau larval index. Active door-to-door fever screening squads dispatched to prevent unobserved contagion.\n  - Ward ZONE_SLUM_LAKE exhibits low clinic reporting despite high Breteau larval index. Active door-to-door fever screening squads dispatched to prevent unobserved contagion.\n---\n*Report generated deterministically by the Adaptive Dengue Surveillance Coordinator.*"
+  "sitrep": "# MUNICIPAL DENGUE SITUATION REPORT (SITREP) - DAY 05\n**Jurisdiction:** Urban Municipal Corporation | **Surveillance Cycle:** Longitudinal 30-Day Simulation\n**Deterministic Decision-Support Engine:** Modules 1-3 (Search & CSP, Classical Planning, Bayesian Uncertainty)\n---\n### 1. Epidemiological Summary\n- **Total Clinically Reported Cases:** 23.0\n- **Estimated True Infection Burden:** 79.3 (accounting for under-reporting multipliers)\n- **Hospital Surge Bed Occupancy:** 126 occupied\n- **Diagnostic Test Kits Remaining:** 30\n- **High-Risk Wards (Alert ORANGE/RED):** None\n- **Latent Under-Reporting Alerts:** ZONE_NORTH, ZONE_SOUTH, ZONE_SLUM_LAKE\n\n### 2. Algorithmic Decisions & Resource Directives\n- **Module 3 (Bayesian Network):** Exact Variable Elimination inferred true outbreak risks; detected 3 under-reported sectors.\n- **Module 1 (CSP Allocator):** Allocation status: **INFEASIBLE_RELAXED**. Enforced strict team travel times and high-risk coverage constraints.\n- **Module 2 (Intervention Planning):** Critical path activities governing schedule: `T1_surveillance_ZONE_CENTRAL, T2_surveillance_ZONE_EAST, T3_surveillance_ZONE_NORTH`.\n\n### 3. Public Health Guidance & Preventative Advisories\n\n**SPECIAL SURVEILLANCE DIRECTIVE (Under-Reporting Hotspots):**\n  - Ward ZONE_NORTH exhibits low clinic reporting despite high Breteau larval index. Active door-to-door fever screening squads dispatched to prevent unobserved contagion.\n  - Ward ZONE_SOUTH exhibits low clinic reporting despite high Breteau larval index. Active door-to-door fever screening squads dispatched to prevent unobserved contagion.\n  - Ward ZONE_SLUM_LAKE exhibits low clinic reporting despite high Breteau larval index. Active door-to-door fever screening squads dispatched to prevent unobserved contagion.\n---\n*Report generated deterministically by the Adaptive Dengue Surveillance Coordinator.*"
 }

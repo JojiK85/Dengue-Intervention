@@ -1,0 +1,9 @@
+.city-map-ward:focus-visible {
+  outline: none;
+}
+
+.city-map-ward:focus-visible > circle:first-of-type {
+  stroke: var(--focus);
+  stroke-width: 3px;
+}
+

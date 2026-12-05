@@ -46,11 +46,11 @@
         1,
         0,
         1,
-        1,
+        2,
         0
       ],
-      "action": "issue_awareness_campaign",
-      "q_value": 18.239
+      "action": "allocate_extra_tests",
+      "q_value": 0.0
     },
     "ZONE_NORTH": {
       "state": [
@@ -58,7 +58,7 @@
         2,
         1,
         1,
-        1,
+        2,
         1
       ],
       "action": "allocate_extra_tests",
@@ -70,7 +70,7 @@
         2,
         1,
         1,
-        1,
+        2,
         1
       ],
       "action": "allocate_extra_tests",
@@ -82,7 +82,7 @@
         1,
         0,
         1,
-        1,
+        2,
         1
       ],
       "action": "allocate_extra_tests",
@@ -94,11 +94,11 @@
         1,
         0,
         1,
-        1,
+        2,
         0
       ],
-      "action": "issue_awareness_campaign",
-      "q_value": 18.239
+      "action": "allocate_extra_tests",
+      "q_value": 0.0
     },
     "ZONE_SLUM_LAKE": {
       "state": [
@@ -106,7 +106,7 @@
         2,
         1,
         2,
-        1,
+        2,
         1
       ],
       "action": "allocate_extra_tests",
@@ -125,14 +125,14 @@
         "CityState:beds=28/60",
         "CityState:breteau=15.6",
         "CityState:kits=15",
-        "CityState:rain_mm=29.1",
+        "CityState:rain_mm=85.0",
         "CityState:underreporting=False",
         "Module1:triage_routing",
         "Module1_CSP:kits_assigned=15",
         "Module2_CPM:critical_tasks=3",
         "Module3:confidence=0.79",
         "Module3:posterior_risk=0.00",
-        "Module4_RL:action=issue_awareness_campaign",
+        "Module4_RL:action=allocate_extra_tests",
         "Module5_Parser:reports=0"
       ]
     },
@@ -145,7 +145,7 @@
         "CityState:beds=15/40",
         "CityState:breteau=24.1",
         "CityState:kits=15",
-        "CityState:rain_mm=29.1",
+        "CityState:rain_mm=85.0",
         "CityState:underreporting=False",
         "Module1:triage_routing",
         "Module1_CSP:kits_assigned=15",
@@ -165,7 +165,7 @@
         "CityState:beds=35/45",
         "CityState:breteau=50.0",
         "CityState:kits=35",
-        "CityState:rain_mm=29.1",
+        "CityState:rain_mm=85.0",
         "CityState:underreporting=True",
         "Module1:triage_routing",
         "Module1_CSP:kits_assigned=35",
@@ -185,7 +185,7 @@
         "CityState:beds=16/20",
         "CityState:breteau=55.9",
         "CityState:kits=75",
-        "CityState:rain_mm=29.1",
+        "CityState:rain_mm=85.0",
         "CityState:underreporting=False",
         "Module1:triage_routing",
         "Module1_CSP:kits_assigned=75",
@@ -205,7 +205,7 @@
         "CityState:beds=22/30",
         "CityState:breteau=40.9",
         "CityState:kits=35",
-        "CityState:rain_mm=29.1",
+        "CityState:rain_mm=85.0",
         "CityState:underreporting=True",
         "Module1:triage_routing",
         "Module1_CSP:kits_assigned=35",
@@ -225,14 +225,14 @@
         "CityState:beds=10/35",
         "CityState:breteau=17.5",
         "CityState:kits=15",
-        "CityState:rain_mm=29.1",
+        "CityState:rain_mm=85.0",
         "CityState:underreporting=False",
         "Module1:triage_routing",
         "Module1_CSP:kits_assigned=15",
         "Module2_CPM:critical_tasks=3",
         "Module3:confidence=0.79",
         "Module3:posterior_risk=0.00",
-        "Module4_RL:action=issue_awareness_campaign",
+        "Module4_RL:action=allocate_extra_tests",
         "Module5_Parser:reports=0"
       ]
     }

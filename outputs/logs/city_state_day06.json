@@ -103,7 +103,7 @@
     }
   },
   "multi_agent_mode": "deterministic_grounded",
-  "multi_agent_brief": "Day 6 Multi-Agent Reconciliation: 6 HIGH-priority ward(s) (ZONE_CENTRAL, ZONE_EAST, ZONE_NORTH, ZONE_SLUM_LAKE, ZONE_SOUTH, ZONE_WEST); 1 field report(s) audited.",
+  "multi_agent_brief": "Day 6 Multi-Agent Reconciliation: 6 HIGH-priority ward(s) (ZONE_CENTRAL, ZONE_EAST, ZONE_NORTH, ZONE_SLUM_LAKE, ZONE_SOUTH, ZONE_WEST); 0 field report(s) audited.",
   "ward_decisions": {
     "ZONE_CENTRAL": {
       "selected_action": "allocate_extra_tests",
@@ -182,7 +182,7 @@
         "Module3:confidence=0.03",
         "Module3:posterior_risk=0.34",
         "Module4_RL:action=allocate_extra_tests",
-        "Module5_Parser:reports=1"
+        "Module5_Parser:reports=0"
       ]
     },
     "ZONE_SOUTH": {

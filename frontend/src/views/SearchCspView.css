@@ -1,0 +1,38 @@
+.csp-risk-option {
+  transition: none;
+}
+
+.csp-risk-option[data-risk="green"] {
+  --risk-fill: #dcfce7;
+  --risk-text: #14532d;
+  --risk-border: #34824c;
+}
+
+.csp-risk-option[data-risk="yellow"] {
+  --risk-fill: #fff3bf;
+  --risk-text: #654200;
+  --risk-border: #a27800;
+}
+
+.csp-risk-option[data-risk="orange"] {
+  --risk-fill: #ffead6;
+  --risk-text: #7b2d0a;
+  --risk-border: #b9511c;
+}
+
+.csp-risk-option[data-risk="red"] {
+  --risk-fill: #ffe1e4;
+  --risk-text: #821b30;
+  --risk-border: #bc3b52;
+}
+
+.csp-risk-option:hover,
+.csp-risk-option[aria-pressed="true"] {
+  background-color: var(--risk-fill);
+  color: var(--risk-text);
+  border-color: var(--risk-border);
+}
+
+.csp-risk-option[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--risk-border);
+}

@@ -1,0 +1,226 @@
+.daily-report-dialog {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100%, 46rem);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: -12px 0 40px rgb(0 0 0 / 16%);
+}
+
+.daily-report-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.daily-report-dialog::backdrop {
+  background: rgb(12 25 30 / 36%);
+}
+
+body:has(> .daily-report-dialog[open]) {
+  overflow: hidden;
+}
+
+.daily-report-toolbar {
+  padding: 0.5rem 1rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+
+.daily-report-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--muted);
+  padding: clamp(0.5rem, 3vw, 1.5rem);
+}
+
+.daily-report-page {
+  padding: clamp(1rem, 4vw, 2.25rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  font-size: var(--text-control);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.daily-report-heading {
+  margin-bottom: 1.25rem;
+  padding-block: 0.85rem 1rem;
+  border-block-start: 3px solid var(--primary);
+  border-block-end: 1px solid var(--border);
+}
+
+.daily-report-page :is(h2, h3) {
+  font-family: var(--font-emphasis);
+  font-weight: var(--font-weight-heading);
+}
+
+.daily-report-heading h2 {
+  margin-block: 0.25rem;
+  font-size: clamp(1.55rem, 4vw, 2rem);
+  line-height: 1.2;
+}
+
+.daily-report-heading p {
+  color: var(--muted-foreground);
+  font-size: var(--text-caption);
+}
+
+.daily-report-page section {
+  margin-top: 1.5rem;
+}
+
+.daily-report-page h3 {
+  margin-bottom: 0.55rem;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.daily-report-page h4 {
+  margin-top: 0.9rem;
+  font-weight: 600;
+}
+
+.daily-report-page p + p {
+  margin-top: 0.35rem;
+}
+
+.daily-report-page ul {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.35rem 0 0.6rem;
+  padding-inline-start: 1.2rem;
+  list-style: disc;
+}
+
+.daily-report-table {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-field);
+}
+
+.daily-report-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-caption);
+  text-align: start;
+}
+
+.daily-report-table[tabindex] table {
+  min-width: 24rem;
+}
+
+.daily-report-table :is(td, th) {
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.daily-report-table th {
+  text-align: start;
+}
+
+.daily-report-table th.text-right {
+  text-align: end;
+}
+
+.daily-report-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.daily-report-table thead {
+  background: var(--muted);
+  font-weight: 700;
+}
+
+.daily-report-table tbody th {
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .daily-report-dialog[open] {
+    animation: daily-report-enter 180ms ease-out;
+  }
+}
+
+@keyframes daily-report-enter {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html:has(> body > .daily-report-dialog[open]),
+  body:has(> .daily-report-dialog[open]) {
+    overflow: visible;
+    background: white;
+    color-scheme: light;
+    transition: none;
+  }
+
+  body:has(> .daily-report-dialog[open]) > #root,
+  .daily-report-toolbar {
+    display: none;
+  }
+
+  .daily-report-dialog[open],
+  .daily-report-scroll,
+  .daily-report-page {
+    display: block;
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: white;
+    box-shadow: none;
+  }
+
+  .daily-report-dialog[open] {
+    --foreground: #17262c;
+    --muted-foreground: #54585a;
+    --border: #c7cdd0;
+    --muted: #eef1f2;
+    color: var(--foreground);
+    color-scheme: light;
+    animation: none;
+    print-color-adjust: exact;
+  }
+
+  .daily-report-dialog::backdrop {
+    display: none;
+  }
+
+  .daily-report-table {
+    overflow: visible;
+  }
+
+  .daily-report-page :is(h2, h3, h4) {
+    break-after: avoid;
+  }
+
+  .daily-report-page :is(tr, ul) {
+    break-inside: avoid;
+  }
+
+  .daily-report-alert {
+    border-color: var(--border);
+    background: transparent;
+    color: var(--foreground);
+  }
+}

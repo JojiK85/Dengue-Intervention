@@ -1,0 +1,367 @@
+import { useCallback, useState } from 'react'
+import { AlertTriangle, BrainCircuit, EyeOff } from 'lucide-react'
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { dengueApi } from '@/api/client'
+import { SpatialCityMap } from '@/components/SpatialCityMap'
+import { Badge, alertVariant } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Slider } from '@/components/ui/slider'
+import { useModuleResult } from '@/hooks/useModuleResult'
+import type { CityTopology } from '@/types/dengue'
+
+interface UncertaintyViewProps {
+  topology: CityTopology
+}
+
+const DAG_POS: Record<string, { x: number; y: number }> = {
+  Rainfall: { x: 85, y: 46 },
+  Temperature: { x: 225, y: 46 },
+  Humidity: { x: 365, y: 46 },
+  MobilityInflux: { x: 495, y: 120 },
+  HealthcareAccess: { x: 85, y: 205 },
+  BreteauIndex: { x: 225, y: 125 },
+  TrueRisk: { x: 335, y: 205 },
+  ReportedCases: { x: 195, y: 292 },
+  HospitalStrain: { x: 455, y: 292 },
+}
+
+export function UncertaintyView({ topology }: UncertaintyViewProps) {
+  const [selectedZone, setSelectedZone] = useState('ZONE_SLUM_LAKE')
+  const [rainfall, setRainfall] = useState(62)
+  const [temp, setTemp] = useState(28.5)
+  const [humidity, setHumidity] = useState(84)
+  const [breteau, setBreteau] = useState(38)
+  const [mobility, setMobility] = useState(0.28)
+  const [clinicAccess, setClinicAccess] = useState(0.28)
+  const [reportedCases, setReportedCases] = useState(3)
+  const [underMult, setUnderMult] = useState(4.8)
+
+  const handleSelectZonePreset = (zid: string) => {
+    setSelectedZone(zid)
+    const demo = topology.zones.find((z) => z.zone_id === zid)
+    if (demo) {
+      setClinicAccess(demo.clinic_access_ratio)
+      setUnderMult(demo.underreporting_factor)
+      setBreteau(demo.initial_breteau)
+      setReportedCases(demo.initial_cases)
+    }
+  }
+
+  const requestInference = useCallback((signal: AbortSignal) => dengueApi.inferUncertainty({
+    zone_id: selectedZone,
+    rainfall_mm: rainfall,
+    temperature_c: temp,
+    humidity_pct: humidity,
+    breteau_index: breteau,
+    mobility_influx: mobility,
+    clinic_access_ratio: clinicAccess,
+    daily_reported_cases: reportedCases,
+    underreporting_factor: underMult,
+  }, signal), [selectedZone, rainfall, temp, humidity, breteau, mobility, clinicAccess, reportedCases, underMult])
+  const inference = useModuleResult(requestInference)
+  const res = inference.data
+
+  const posteriorData = res
+    ? [
+        { state: 'Low', prob: Number((res.p_low * 100).toFixed(1)), fill: 'var(--chart-green)' },
+        { state: 'Moderate', prob: Number((res.p_mod * 100).toFixed(1)), fill: 'var(--chart-amber)' },
+        { state: 'High', prob: Number((res.p_high * 100).toFixed(1)), fill: 'var(--chart-red)' },
+      ]
+    : []
+
+  return (
+    <div className="space-y-5 animate-panel-enter">
+      <Card>
+        <CardHeader className="border-b border-border">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base">
+                Module 3 — Discrete Bayesian Network &amp; Under-Reporting Lab
+              </CardTitle>
+              <CardDescription>
+                Exact Variable Elimination separates true latent risk from clinical under-reporting bias + Shannon entropy confidence
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {topology.zones.map((z) => (
+                <Button
+                  key={z.zone_id}
+                  size="sm"
+                  variant={selectedZone === z.zone_id ? 'default' : 'outline'}
+                  onClick={() => handleSelectZonePreset(z.zone_id)}
+                >
+                  {z.zone_id.replace('ZONE_', '')}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-4 pt-4">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+            <section aria-label="Risk probability chart" className="flex min-w-0 flex-col gap-3 rounded-control border border-border p-4">
+              <h3 className="text-control font-emphasis font-heading">Estimated risk probabilities</h3>
+              {inference.loading && <p role="status" className="text-caption text-muted-foreground">Updating risk estimates…</p>}
+              {inference.failed && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p role="alert" className="text-caption text-[var(--chart-red)]">Could not update risk estimates.</p>
+                  <Button size="sm" variant="outline" onClick={inference.retry}>Retry risk estimate</Button>
+                </div>
+              )}
+              <div className="relative min-h-52 w-full flex-1">
+                <ResponsiveContainer className="absolute inset-0" width="100%" height="100%">
+                  <BarChart data={posteriorData} margin={{ top: 4, right: 12, left: -12, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                    <XAxis dataKey="state" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} />
+                    <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} />
+                    <Tooltip
+                      formatter={(v) => [`${v}%`, 'Probability']}
+                      contentStyle={{
+                        fontSize: 'var(--text-caption)',
+                        borderRadius: 'var(--radius-field)',
+                        backgroundColor: 'var(--card)',
+                        borderColor: 'var(--border)',
+                      }}
+                    />
+                    <Bar dataKey="prob" radius={[5, 5, 0, 0]}>
+                      {posteriorData.map((entry) => (
+                        <Cell key={entry.state} fill={entry.fill} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              {res && (
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <div className="rounded-lg border border-border p-3">
+                    <div className="text-[11px] text-muted-foreground">Inferred Alert Level</div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <Badge variant={alertVariant(res.alert_level)}>{res.alert_level}</Badge>
+                      <span className="tabular-nums text-xs font-semibold">
+                        P(High) = {(res.p_high * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border p-3">
+                    <div className="text-[11px] text-muted-foreground">Shannon Confidence C(X)</div>
+                    <div className="mt-1 text-xl font-bold tabular-nums">
+                      {(res.confidence_score * 100).toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border p-3">
+                    <div className="text-[11px] text-muted-foreground">True Burden Estimate</div>
+                    <div className="mt-1 text-xl font-bold tabular-nums">
+                      {res.estimated_true_cases}{' '}
+                      <span className="text-xs font-normal text-muted-foreground">
+                        (vs {reportedCases} rep)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+            <section aria-label="Observed evidence" className="space-y-3 rounded-control border border-border bg-muted/30 p-4">
+              <h3 className="text-control font-emphasis font-heading">Observed evidence</h3>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span>Rainfall</span>
+                  <span className="tabular-nums font-semibold">{rainfall} mm</span>
+                </div>
+                <Slider thumbLabel="Rainfall" value={[rainfall]} min={0} max={120} step={2} onValueChange={([v]) => setRainfall(v)} />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span>Temperature</span>
+                  <span className="tabular-nums font-semibold">{temp.toFixed(1)} °C</span>
+                </div>
+                <Slider thumbLabel="Temperature" value={[temp]} min={18} max={42} step={0.5} onValueChange={([v]) => setTemp(v)} />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span>Humidity</span>
+                  <span className="tabular-nums font-semibold">{humidity}%</span>
+                </div>
+                <Slider thumbLabel="Humidity" value={[humidity]} min={35} max={98} step={1} onValueChange={([v]) => setHumidity(v)} />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span>Breteau Larval Index</span>
+                  <span className="tabular-nums font-semibold">{breteau}</span>
+                </div>
+                <Slider thumbLabel="Breteau index" value={[breteau]} min={2} max={65} step={1} onValueChange={([v]) => setBreteau(v)} />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span>Commuter Mobility Influx</span>
+                  <span className="tabular-nums font-semibold">{mobility.toFixed(2)}</span>
+                </div>
+                <Slider thumbLabel="Mobility" value={[mobility]} min={0} max={0.6} step={0.02} onValueChange={([v]) => setMobility(v)} />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span>Ward Clinic Access Ratio</span>
+                  <span className="tabular-nums font-semibold">{Math.round(clinicAccess * 100)}%</span>
+                </div>
+                <Slider
+                  thumbLabel="Clinic access"
+                  value={[clinicAccess]}
+                  min={0.1}
+                  max={1.0}
+                  step={0.02}
+                  onValueChange={([v]) => setClinicAccess(v)}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span>Daily Reported Hospital Cases</span>
+                  <span className="tabular-nums font-semibold">{reportedCases} cases</span>
+                </div>
+                <Slider
+                  thumbLabel="Reported cases"
+                  value={[reportedCases]}
+                  min={0}
+                  max={45}
+                  step={1}
+                  onValueChange={([v]) => setReportedCases(v)}
+                />
+              </div>
+            </section>
+          </div>
+
+          {res && (res.underreporting_detected ? (
+              <div className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50/80 p-3 text-xs text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200">
+                <EyeOff className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <strong>Latent Under-Reporting Detected in {selectedZone}:</strong> Clinical
+                  reports are artificially low despite elevated entomological/weather risk.
+                  Recommend dispatching active door-to-door fever screening squads.
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                <AlertTriangle className="h-4 w-4" />
+                Reported counts align with Bayesian posterior expectations (Hospital Strain High:{' '}
+                {((res.hospital_strain_posterior.High ?? 0) * 100).toFixed(1)}%).
+              </div>
+            ))}
+
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <section className="overflow-hidden rounded-control border border-border" aria-label="Estimated dengue risk by ward">
+              <h3 className="border-b border-border px-4 py-3 text-control font-heading">Ward risk on the city map</h3>
+              <SpatialCityMap
+                topology={topology}
+                selectedZoneId={selectedZone}
+                onSelectZone={handleSelectZonePreset}
+                zones={res?.zone_id === selectedZone ? {
+                  [selectedZone]: {
+                    alert_level: res.alert_level,
+                    risk_score: res.p_high,
+                    underreporting_flag: res.underreporting_detected,
+                  },
+                } : undefined}
+              />
+            </section>
+            {res && (
+              <section aria-label="Bayesian network" className="min-w-0 overflow-hidden rounded-control border border-border bg-muted/20 p-3">
+                <div className="mb-2 flex items-center gap-2 text-xs font-semibold">
+                  <BrainCircuit className="h-4 w-4 text-accent-foreground" />
+                  Causal Bayesian Network DAG (Active Discretized States)
+                </div>
+                <svg viewBox="0 0 580 340" className="w-full h-auto">
+                  <defs>
+                    <marker
+                      id="dag-arrow"
+                      viewBox="0 0 10 10"
+                      refX="9"
+                      refY="5"
+                      markerWidth="5"
+                      markerHeight="5"
+                      orient="auto"
+                    >
+                      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--chart-neutral)" />
+                    </marker>
+                  </defs>
+
+                  {res.dag.edges.map((e) => {
+                    const p1 = DAG_POS[e.source]
+                    const p2 = DAG_POS[e.target]
+                    if (!p1 || !p2) return null
+                    return (
+                      <line
+                        key={`${e.source}-${e.target}`}
+                        x1={p1.x}
+                        y1={p1.y + 18}
+                        x2={p2.x}
+                        y2={p2.y - 20}
+                        stroke="var(--chart-neutral)"
+                        strokeWidth={1.4}
+                        strokeOpacity={0.65}
+                        markerEnd="url(#dag-arrow)"
+                      />
+                    )
+                  })}
+
+                  {res.dag.nodes.map((node) => {
+                    const pos = DAG_POS[node.id]
+                    if (!pos) return null
+                    const isQuery = node.id === 'TrueRisk'
+                    const isObs = Boolean(node.observed_state)
+                    return (
+                      <g key={node.id} transform={`translate(${pos.x}, ${pos.y})`}>
+                        <rect
+                          x={-58}
+                          y={-18}
+                          width={116}
+                          height={36}
+                          rx={8}
+                          className={
+                            isQuery
+                              ? 'fill-rose-600 stroke-rose-400'
+                              : isObs
+                                ? 'fill-sky-900 dark:fill-sky-950 stroke-sky-400'
+                                : 'fill-card stroke-border'
+                          }
+                          strokeWidth={1.5}
+                        />
+                        <text
+                          y={-2}
+                          textAnchor="middle"
+                          className={`text-[10px] font-semibold ${
+                            isQuery || isObs ? 'fill-white' : 'fill-foreground'
+                          }`}
+                        >
+                          {node.id}
+                        </text>
+                        <text
+                          y={11}
+                          textAnchor="middle"
+                          className={`tabular-nums text-[9px] ${
+                            isQuery || isObs ? 'fill-sky-100' : 'fill-muted-foreground'
+                          }`}
+                        >
+                          {isQuery
+                            ? `High ${(res.p_high * 100).toFixed(0)}%`
+                            : node.observed_state
+                              ? `Obs: ${node.observed_state}`
+                              : `High ${((res.hospital_strain_posterior.High ?? 0) * 100).toFixed(0)}%`}
+                        </text>
+                      </g>
+                    )
+                  })}
+                </svg>
+              </section>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
