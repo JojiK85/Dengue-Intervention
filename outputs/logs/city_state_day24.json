@@ -28,5 +28,241 @@
     "T6_surveillance_ZONE_WEST"
   ],
   "project_duration_days": 1.0,
+  "rl_recommendations": {
+    "ZONE_CENTRAL": {
+      "state": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        0
+      ],
+      "action": "monitor_area_further",
+      "q_value": 19.618
+    },
+    "ZONE_NORTH": {
+      "state": [
+        0,
+        2,
+        1,
+        1,
+        0,
+        1
+      ],
+      "action": "allocate_extra_tests",
+      "q_value": 0.0
+    },
+    "ZONE_SOUTH": {
+      "state": [
+        0,
+        2,
+        1,
+        1,
+        0,
+        1
+      ],
+      "action": "allocate_extra_tests",
+      "q_value": 0.0
+    },
+    "ZONE_EAST": {
+      "state": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "action": "allocate_extra_tests",
+      "q_value": 0.0
+    },
+    "ZONE_WEST": {
+      "state": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "action": "allocate_extra_tests",
+      "q_value": 21.622
+    },
+    "ZONE_SLUM_LAKE": {
+      "state": [
+        0,
+        2,
+        1,
+        1,
+        0,
+        1
+      ],
+      "action": "allocate_extra_tests",
+      "q_value": 0.0
+    }
+  },
+  "multi_agent_mode": "deterministic_grounded",
+  "multi_agent_brief": "Day 24 Multi-Agent Reconciliation: 6 HIGH-priority ward(s) (ZONE_CENTRAL, ZONE_EAST, ZONE_NORTH, ZONE_SLUM_LAKE, ZONE_SOUTH, ZONE_WEST); 0 field report(s) audited.",
+  "ward_decisions": {
+    "ZONE_CENTRAL": {
+      "selected_action": "allocate_extra_tests",
+      "priority": "HIGH",
+      "lead_agent": "LaboratoryAgent",
+      "rationale": "Low kit stock (15) or under-reporting flagged; CSP allocated 15 kits.",
+      "provenance_tags": [
+        "CityState:beds=28/60",
+        "CityState:breteau=16.4",
+        "CityState:kits=15",
+        "CityState:rain_mm=10.2",
+        "CityState:underreporting=False",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=15",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.79",
+        "Module3:posterior_risk=0.00",
+        "Module4_RL:action=monitor_area_further",
+        "Module5_Parser:reports=0"
+      ]
+    },
+    "ZONE_EAST": {
+      "selected_action": "allocate_extra_tests",
+      "priority": "HIGH",
+      "lead_agent": "LaboratoryAgent",
+      "rationale": "Low kit stock (15) or under-reporting flagged; CSP allocated 15 kits.",
+      "provenance_tags": [
+        "CityState:beds=15/40",
+        "CityState:breteau=20.2",
+        "CityState:kits=15",
+        "CityState:rain_mm=10.2",
+        "CityState:underreporting=False",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=15",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.19",
+        "Module3:posterior_risk=0.11",
+        "Module4_RL:action=allocate_extra_tests",
+        "Module5_Parser:reports=0"
+      ]
+    },
+    "ZONE_NORTH": {
+      "selected_action": "allocate_extra_tests",
+      "priority": "HIGH",
+      "lead_agent": "LaboratoryAgent",
+      "rationale": "Low kit stock (35) or under-reporting flagged; CSP allocated 35 kits.",
+      "provenance_tags": [
+        "CityState:beds=35/45",
+        "CityState:breteau=42.9",
+        "CityState:kits=35",
+        "CityState:rain_mm=10.2",
+        "CityState:underreporting=True",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=35",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.03",
+        "Module3:posterior_risk=0.34",
+        "Module4_RL:action=allocate_extra_tests",
+        "Module5_Parser:reports=0"
+      ]
+    },
+    "ZONE_SLUM_LAKE": {
+      "selected_action": "allocate_extra_tests",
+      "priority": "HIGH",
+      "lead_agent": "LaboratoryAgent",
+      "rationale": "Low kit stock (35) or under-reporting flagged; CSP allocated 35 kits.",
+      "provenance_tags": [
+        "CityState:beds=16/20",
+        "CityState:breteau=51.7",
+        "CityState:kits=35",
+        "CityState:rain_mm=10.2",
+        "CityState:underreporting=True",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=35",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.03",
+        "Module3:posterior_risk=0.34",
+        "Module4_RL:action=allocate_extra_tests",
+        "Module5_Parser:reports=0"
+      ]
+    },
+    "ZONE_SOUTH": {
+      "selected_action": "allocate_extra_tests",
+      "priority": "HIGH",
+      "lead_agent": "LaboratoryAgent",
+      "rationale": "Low kit stock (35) or under-reporting flagged; CSP allocated 35 kits.",
+      "provenance_tags": [
+        "CityState:beds=22/30",
+        "CityState:breteau=42.3",
+        "CityState:kits=35",
+        "CityState:rain_mm=10.2",
+        "CityState:underreporting=True",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=35",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.03",
+        "Module3:posterior_risk=0.34",
+        "Module4_RL:action=allocate_extra_tests",
+        "Module5_Parser:reports=0"
+      ]
+    },
+    "ZONE_WEST": {
+      "selected_action": "allocate_extra_tests",
+      "priority": "HIGH",
+      "lead_agent": "LaboratoryAgent",
+      "rationale": "Low kit stock (15) or under-reporting flagged; CSP allocated 15 kits.",
+      "provenance_tags": [
+        "CityState:beds=10/35",
+        "CityState:breteau=12.4",
+        "CityState:kits=15",
+        "CityState:rain_mm=10.2",
+        "CityState:underreporting=False",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=15",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.79",
+        "Module3:posterior_risk=0.00",
+        "Module4_RL:action=allocate_extra_tests",
+        "Module5_Parser:reports=0"
+      ]
+    }
+  },
+  "advisories": {
+    "ZONE_CENTRAL": {
+      "ward_id": "ZONE_CENTRAL",
+      "english_advisory": "General prevention reminder for Central Ward (Unit-1 / Master Canteen): dengue risk remains moderate to low. Continue weekly household water checks. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "odia_advisory": "\u0b15\u0b47\u0b28\u0b4d\u0b26\u0b4d\u0b30\u0b40\u0b5f \u0b71\u0b3e\u0b30\u0b4d\u0b21 (\u0b5f\u0b41\u0b28\u0b3f\u0b1f\u0b4d-\u0b67) \u0b2a\u0b3e\u0b07\u0b01 \u0b28\u0b3f\u0b5f\u0b2e\u0b3f\u0b24 \u0b38\u0b42\u0b1a\u0b28\u0b3e: \u0b2a\u0b30\u0b3f\u0b38\u0b4d\u0b25\u0b3f\u0b24\u0b3f \u0b28\u0b3f\u0b5f\u0b28\u0b4d\u0b24\u0b4d\u0b30\u0b23\u0b3e\u0b27\u0b40\u0b28 \u0b05\u0b1b\u0b3f\u0964 \u0b18\u0b30 \u0b06\u0b16\u0b2a\u0b3e\u0b16\u0b30\u0b47 \u0b2a\u0b3e\u0b23\u0b3f \u0b1c\u0b2e\u0b3f\u0b2c\u0b3e\u0b15\u0b41 \u0b26\u0b3f\u0b05\u0b28\u0b4d\u0b24\u0b41 \u0b28\u0b3e\u0b39\u0b3f\u0b01\u0964 \u0b2a\u0b4d\u0b30\u0b24\u0b3f\u0b15\u0b3e\u0b30: \u0b67) \u0b38\u0b2a\u0b4d\u0b24\u0b3e\u0b39\u0b15\u0b41 \u0b25\u0b30\u0b47 \u0b15\u0b41\u0b32\u0b30, \u0b2b\u0b41\u0b32\u0b15\u0b41\u0b23\u0b4d\u0b21 \u0b13 \u0b1f\u0b3e\u0b5f\u0b3e\u0b30\u0b30\u0b41 \u0b2a\u0b3e\u0b23\u0b3f \u0b38\u0b2b\u0b3e \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b68) \u0b2a\u0b3e\u0b23\u0b3f \u0b1f\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b22\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b30\u0b16\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b69) \u0b1c\u0b4d\u0b71\u0b30 \u0b68 \u0b26\u0b3f\u0b28\u0b30\u0b41 \u0b05\u0b27\u0b3f\u0b15 \u0b30\u0b39\u0b3f\u0b32\u0b47 \u0b28\u0b3f\u0b15\u0b1f\u0b38\u0b4d\u0b25 \u0b38\u0b4d\u0b71\u0b3e\u0b38\u0b4d\u0b25\u0b4d\u0b5f\u0b15\u0b47\u0b28\u0b4d\u0b26\u0b4d\u0b30\u0b30\u0b47 \u0b2a\u0b30\u0b40\u0b15\u0b4d\u0b37\u0b3e \u0b15\u0b30\u0b3e\u0b28\u0b4d\u0b24\u0b41\u0964",
+      "provenance": "Module3:risk=0.00,conf=0.79;Module4:allocate_extra_tests"
+    },
+    "ZONE_EAST": {
+      "ward_id": "ZONE_EAST",
+      "english_advisory": "Routine surveillance update for East Ward (Rasulgarh / Mancheswar): local mosquito conditions are under review. No confirmed surge is declared while field verification continues. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "odia_advisory": "\u0b2a\u0b42\u0b30\u0b4d\u0b2c \u0b71\u0b3e\u0b30\u0b4d\u0b21 (\u0b30\u0b38\u0b41\u0b32\u0b17\u0b21\u0b3c / \u0b2e\u0b1e\u0b4d\u0b1a\u0b47\u0b36\u0b4d\u0b71\u0b30) \u0b2a\u0b3e\u0b07\u0b01 \u0b38\u0b24\u0b30\u0b4d\u0b15\u0b24\u0b3e \u0b38\u0b42\u0b1a\u0b28\u0b3e: \u0b2e\u0b36\u0b3e \u0b2c\u0b43\u0b26\u0b4d\u0b27\u0b3f \u0b38\u0b4d\u0b25\u0b3f\u0b24\u0b3f \u0b2f\u0b3e\u0b1e\u0b4d\u0b1a \u0b1a\u0b3e\u0b32\u0b3f\u0b1b\u0b3f\u0964 \u0b2d\u0b5f\u0b2d\u0b40\u0b24 \u0b28 \u0b39\u0b4b\u0b07 \u0b38\u0b3e\u0b27\u0b3e\u0b30\u0b23 \u0b38\u0b24\u0b30\u0b4d\u0b15\u0b24\u0b3e \u0b05\u0b2c\u0b32\u0b2e\u0b4d\u0b2c\u0b28 \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b2a\u0b4d\u0b30\u0b24\u0b3f\u0b15\u0b3e\u0b30: \u0b67) \u0b38\u0b2a\u0b4d\u0b24\u0b3e\u0b39\u0b15\u0b41 \u0b25\u0b30\u0b47 \u0b15\u0b41\u0b32\u0b30, \u0b2b\u0b41\u0b32\u0b15\u0b41\u0b23\u0b4d\u0b21 \u0b13 \u0b1f\u0b3e\u0b5f\u0b3e\u0b30\u0b30\u0b41 \u0b2a\u0b3e\u0b23\u0b3f \u0b38\u0b2b\u0b3e \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b68) \u0b2a\u0b3e\u0b23\u0b3f \u0b1f\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b22\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b30\u0b16\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b69) \u0b1c\u0b4d\u0b71\u0b30 \u0b68 \u0b26\u0b3f\u0b28\u0b30\u0b41 \u0b05\u0b27\u0b3f\u0b15 \u0b30\u0b39\u0b3f\u0b32\u0b47 \u0b28\u0b3f\u0b15\u0b1f\u0b38\u0b4d\u0b25 \u0b38\u0b4d\u0b71\u0b3e\u0b38\u0b4d\u0b25\u0b4d\u0b5f\u0b15\u0b47\u0b28\u0b4d\u0b26\u0b4d\u0b30\u0b30\u0b47 \u0b2a\u0b30\u0b40\u0b15\u0b4d\u0b37\u0b3e \u0b15\u0b30\u0b3e\u0b28\u0b4d\u0b24\u0b41\u0964",
+      "provenance": "Module3:risk=0.11,conf=0.19;Module4:allocate_extra_tests"
+    },
+    "ZONE_NORTH": {
+      "ward_id": "ZONE_NORTH",
+      "english_advisory": "Routine surveillance update for North Ward (Patia / Chandrasekharpur): local mosquito conditions are under review. No confirmed surge is declared while field verification continues. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "odia_advisory": "\u0b09\u0b24\u0b4d\u0b24\u0b30 \u0b71\u0b3e\u0b30\u0b4d\u0b21 (\u0b2a\u0b1f\u0b3f\u0b06 / \u0b1a\u0b28\u0b4d\u0b26\u0b4d\u0b30\u0b36\u0b47\u0b16\u0b30\u0b2a\u0b41\u0b30) \u0b2a\u0b3e\u0b07\u0b01 \u0b38\u0b24\u0b30\u0b4d\u0b15\u0b24\u0b3e \u0b38\u0b42\u0b1a\u0b28\u0b3e: \u0b2e\u0b36\u0b3e \u0b2c\u0b43\u0b26\u0b4d\u0b27\u0b3f \u0b38\u0b4d\u0b25\u0b3f\u0b24\u0b3f \u0b2f\u0b3e\u0b1e\u0b4d\u0b1a \u0b1a\u0b3e\u0b32\u0b3f\u0b1b\u0b3f\u0964 \u0b2d\u0b5f\u0b2d\u0b40\u0b24 \u0b28 \u0b39\u0b4b\u0b07 \u0b38\u0b3e\u0b27\u0b3e\u0b30\u0b23 \u0b38\u0b24\u0b30\u0b4d\u0b15\u0b24\u0b3e \u0b05\u0b2c\u0b32\u0b2e\u0b4d\u0b2c\u0b28 \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b2a\u0b4d\u0b30\u0b24\u0b3f\u0b15\u0b3e\u0b30: \u0b67) \u0b38\u0b2a\u0b4d\u0b24\u0b3e\u0b39\u0b15\u0b41 \u0b25\u0b30\u0b47 \u0b15\u0b41\u0b32\u0b30, \u0b2b\u0b41\u0b32\u0b15\u0b41\u0b23\u0b4d\u0b21 \u0b13 \u0b1f\u0b3e\u0b5f\u0b3e\u0b30\u0b30\u0b41 \u0b2a\u0b3e\u0b23\u0b3f \u0b38\u0b2b\u0b3e \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b68) \u0b2a\u0b3e\u0b23\u0b3f \u0b1f\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b22\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b30\u0b16\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b69) \u0b1c\u0b4d\u0b71\u0b30 \u0b68 \u0b26\u0b3f\u0b28\u0b30\u0b41 \u0b05\u0b27\u0b3f\u0b15 \u0b30\u0b39\u0b3f\u0b32\u0b47 \u0b28\u0b3f\u0b15\u0b1f\u0b38\u0b4d\u0b25 \u0b38\u0b4d\u0b71\u0b3e\u0b38\u0b4d\u0b25\u0b4d\u0b5f\u0b15\u0b47\u0b28\u0b4d\u0b26\u0b4d\u0b30\u0b30\u0b47 \u0b2a\u0b30\u0b40\u0b15\u0b4d\u0b37\u0b3e \u0b15\u0b30\u0b3e\u0b28\u0b4d\u0b24\u0b41\u0964",
+      "provenance": "Module3:risk=0.34,conf=0.03;Module4:allocate_extra_tests"
+    },
+    "ZONE_SLUM_LAKE": {
+      "ward_id": "ZONE_SLUM_LAKE",
+      "english_advisory": "Routine surveillance update for Lake-Side Ward (Bindusagar / Slum Belt): local mosquito conditions are under review. No confirmed surge is declared while field verification continues. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "odia_advisory": "\u0b39\u0b4d\u0b30\u0b26 \u0b2a\u0b3e\u0b30\u0b4d\u0b36\u0b4d\u0b71 \u0b71\u0b3e\u0b30\u0b4d\u0b21 (\u0b2c\u0b3f\u0b28\u0b4d\u0b26\u0b41\u0b38\u0b3e\u0b17\u0b30 \u0b05\u0b1e\u0b4d\u0b1a\u0b33) \u0b2a\u0b3e\u0b07\u0b01 \u0b38\u0b24\u0b30\u0b4d\u0b15\u0b24\u0b3e \u0b38\u0b42\u0b1a\u0b28\u0b3e: \u0b2e\u0b36\u0b3e \u0b2c\u0b43\u0b26\u0b4d\u0b27\u0b3f \u0b38\u0b4d\u0b25\u0b3f\u0b24\u0b3f \u0b2f\u0b3e\u0b1e\u0b4d\u0b1a \u0b1a\u0b3e\u0b32\u0b3f\u0b1b\u0b3f\u0964 \u0b2d\u0b5f\u0b2d\u0b40\u0b24 \u0b28 \u0b39\u0b4b\u0b07 \u0b38\u0b3e\u0b27\u0b3e\u0b30\u0b23 \u0b38\u0b24\u0b30\u0b4d\u0b15\u0b24\u0b3e \u0b05\u0b2c\u0b32\u0b2e\u0b4d\u0b2c\u0b28 \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b2a\u0b4d\u0b30\u0b24\u0b3f\u0b15\u0b3e\u0b30: \u0b67) \u0b38\u0b2a\u0b4d\u0b24\u0b3e\u0b39\u0b15\u0b41 \u0b25\u0b30\u0b47 \u0b15\u0b41\u0b32\u0b30, \u0b2b\u0b41\u0b32\u0b15\u0b41\u0b23\u0b4d\u0b21 \u0b13 \u0b1f\u0b3e\u0b5f\u0b3e\u0b30\u0b30\u0b41 \u0b2a\u0b3e\u0b23\u0b3f \u0b38\u0b2b\u0b3e \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b68) \u0b2a\u0b3e\u0b23\u0b3f \u0b1f\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b22\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b30\u0b16\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b69) \u0b1c\u0b4d\u0b71\u0b30 \u0b68 \u0b26\u0b3f\u0b28\u0b30\u0b41 \u0b05\u0b27\u0b3f\u0b15 \u0b30\u0b39\u0b3f\u0b32\u0b47 \u0b28\u0b3f\u0b15\u0b1f\u0b38\u0b4d\u0b25 \u0b38\u0b4d\u0b71\u0b3e\u0b38\u0b4d\u0b25\u0b4d\u0b5f\u0b15\u0b47\u0b28\u0b4d\u0b26\u0b4d\u0b30\u0b30\u0b47 \u0b2a\u0b30\u0b40\u0b15\u0b4d\u0b37\u0b3e \u0b15\u0b30\u0b3e\u0b28\u0b4d\u0b24\u0b41\u0964",
+      "provenance": "Module3:risk=0.34,conf=0.03;Module4:allocate_extra_tests"
+    },
+    "ZONE_SOUTH": {
+      "ward_id": "ZONE_SOUTH",
+      "english_advisory": "Routine surveillance update for South Ward (Old Town / Samantarapur): local mosquito conditions are under review. No confirmed surge is declared while field verification continues. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "odia_advisory": "\u0b26\u0b15\u0b4d\u0b37\u0b3f\u0b23 \u0b71\u0b3e\u0b30\u0b4d\u0b21 (\u0b2a\u0b41\u0b30\u0b41\u0b23\u0b3e \u0b2d\u0b41\u0b2c\u0b28\u0b47\u0b36\u0b4d\u0b71\u0b30) \u0b2a\u0b3e\u0b07\u0b01 \u0b38\u0b24\u0b30\u0b4d\u0b15\u0b24\u0b3e \u0b38\u0b42\u0b1a\u0b28\u0b3e: \u0b2e\u0b36\u0b3e \u0b2c\u0b43\u0b26\u0b4d\u0b27\u0b3f \u0b38\u0b4d\u0b25\u0b3f\u0b24\u0b3f \u0b2f\u0b3e\u0b1e\u0b4d\u0b1a \u0b1a\u0b3e\u0b32\u0b3f\u0b1b\u0b3f\u0964 \u0b2d\u0b5f\u0b2d\u0b40\u0b24 \u0b28 \u0b39\u0b4b\u0b07 \u0b38\u0b3e\u0b27\u0b3e\u0b30\u0b23 \u0b38\u0b24\u0b30\u0b4d\u0b15\u0b24\u0b3e \u0b05\u0b2c\u0b32\u0b2e\u0b4d\u0b2c\u0b28 \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b2a\u0b4d\u0b30\u0b24\u0b3f\u0b15\u0b3e\u0b30: \u0b67) \u0b38\u0b2a\u0b4d\u0b24\u0b3e\u0b39\u0b15\u0b41 \u0b25\u0b30\u0b47 \u0b15\u0b41\u0b32\u0b30, \u0b2b\u0b41\u0b32\u0b15\u0b41\u0b23\u0b4d\u0b21 \u0b13 \u0b1f\u0b3e\u0b5f\u0b3e\u0b30\u0b30\u0b41 \u0b2a\u0b3e\u0b23\u0b3f \u0b38\u0b2b\u0b3e \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b68) \u0b2a\u0b3e\u0b23\u0b3f \u0b1f\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b22\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b30\u0b16\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b69) \u0b1c\u0b4d\u0b71\u0b30 \u0b68 \u0b26\u0b3f\u0b28\u0b30\u0b41 \u0b05\u0b27\u0b3f\u0b15 \u0b30\u0b39\u0b3f\u0b32\u0b47 \u0b28\u0b3f\u0b15\u0b1f\u0b38\u0b4d\u0b25 \u0b38\u0b4d\u0b71\u0b3e\u0b38\u0b4d\u0b25\u0b4d\u0b5f\u0b15\u0b47\u0b28\u0b4d\u0b26\u0b4d\u0b30\u0b30\u0b47 \u0b2a\u0b30\u0b40\u0b15\u0b4d\u0b37\u0b3e \u0b15\u0b30\u0b3e\u0b28\u0b4d\u0b24\u0b41\u0964",
+      "provenance": "Module3:risk=0.34,conf=0.03;Module4:allocate_extra_tests"
+    },
+    "ZONE_WEST": {
+      "ward_id": "ZONE_WEST",
+      "english_advisory": "General prevention reminder for West Ward (Khandagiri / Baramunda): dengue risk remains moderate to low. Continue weekly household water checks. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "odia_advisory": "\u0b2a\u0b36\u0b4d\u0b1a\u0b3f\u0b2e \u0b71\u0b3e\u0b30\u0b4d\u0b21 (\u0b16\u0b23\u0b4d\u0b21\u0b17\u0b3f\u0b30\u0b3f / \u0b2c\u0b30\u0b2e\u0b41\u0b23\u0b4d\u0b21\u0b3e) \u0b2a\u0b3e\u0b07\u0b01 \u0b28\u0b3f\u0b5f\u0b2e\u0b3f\u0b24 \u0b38\u0b42\u0b1a\u0b28\u0b3e: \u0b2a\u0b30\u0b3f\u0b38\u0b4d\u0b25\u0b3f\u0b24\u0b3f \u0b28\u0b3f\u0b5f\u0b28\u0b4d\u0b24\u0b4d\u0b30\u0b23\u0b3e\u0b27\u0b40\u0b28 \u0b05\u0b1b\u0b3f\u0964 \u0b18\u0b30 \u0b06\u0b16\u0b2a\u0b3e\u0b16\u0b30\u0b47 \u0b2a\u0b3e\u0b23\u0b3f \u0b1c\u0b2e\u0b3f\u0b2c\u0b3e\u0b15\u0b41 \u0b26\u0b3f\u0b05\u0b28\u0b4d\u0b24\u0b41 \u0b28\u0b3e\u0b39\u0b3f\u0b01\u0964 \u0b2a\u0b4d\u0b30\u0b24\u0b3f\u0b15\u0b3e\u0b30: \u0b67) \u0b38\u0b2a\u0b4d\u0b24\u0b3e\u0b39\u0b15\u0b41 \u0b25\u0b30\u0b47 \u0b15\u0b41\u0b32\u0b30, \u0b2b\u0b41\u0b32\u0b15\u0b41\u0b23\u0b4d\u0b21 \u0b13 \u0b1f\u0b3e\u0b5f\u0b3e\u0b30\u0b30\u0b41 \u0b2a\u0b3e\u0b23\u0b3f \u0b38\u0b2b\u0b3e \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b68) \u0b2a\u0b3e\u0b23\u0b3f \u0b1f\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b22\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b30\u0b16\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b69) \u0b1c\u0b4d\u0b71\u0b30 \u0b68 \u0b26\u0b3f\u0b28\u0b30\u0b41 \u0b05\u0b27\u0b3f\u0b15 \u0b30\u0b39\u0b3f\u0b32\u0b47 \u0b28\u0b3f\u0b15\u0b1f\u0b38\u0b4d\u0b25 \u0b38\u0b4d\u0b71\u0b3e\u0b38\u0b4d\u0b25\u0b4d\u0b5f\u0b15\u0b47\u0b28\u0b4d\u0b26\u0b4d\u0b30\u0b30\u0b47 \u0b2a\u0b30\u0b40\u0b15\u0b4d\u0b37\u0b3e \u0b15\u0b30\u0b3e\u0b28\u0b4d\u0b24\u0b41\u0964",
+      "provenance": "Module3:risk=0.00,conf=0.79;Module4:allocate_extra_tests"
+    }
+  },
   "sitrep": "# MUNICIPAL DENGUE SITUATION REPORT (SITREP) - DAY 24\n**Jurisdiction:** Urban Municipal Corporation | **Surveillance Cycle:** Longitudinal 30-Day Simulation\n**Deterministic Decision-Support Engine:** Modules 1-3 (Search & CSP, Classical Planning, Bayesian Uncertainty)\n---\n### 1. Epidemiological Summary\n- **Total Clinically Reported Cases:** 23.0\n- **Estimated True Infection Burden:** 84.6 (accounting for under-reporting multipliers)\n- **Hospital Surge Bed Occupancy:** 126 occupied\n- **Diagnostic Test Kits Remaining:** 150\n- **High-Risk Wards (Alert ORANGE/RED):** None\n- **Latent Under-Reporting Alerts:** ZONE_NORTH, ZONE_SOUTH, ZONE_SLUM_LAKE\n\n### 2. Algorithmic Decisions & Resource Directives\n- **Module 3 (Bayesian Network):** Exact Variable Elimination inferred true outbreak risks; detected 3 under-reported sectors.\n- **Module 1 (CSP Allocator):** Allocation status: **FEASIBLE**. Enforced strict team travel times and high-risk coverage constraints.\n- **Module 2 (Intervention Planning):** Critical path activities governing schedule: `T1_surveillance_ZONE_CENTRAL, T2_surveillance_ZONE_EAST, T3_surveillance_ZONE_NORTH`.\n\n### 3. Public Health Guidance & Preventative Advisories\n\n**SPECIAL SURVEILLANCE DIRECTIVE (Under-Reporting Hotspots):**\n  - Ward ZONE_NORTH exhibits low clinic reporting despite high Breteau larval index. Active door-to-door fever screening squads dispatched to prevent unobserved contagion.\n  - Ward ZONE_SOUTH exhibits low clinic reporting despite high Breteau larval index. Active door-to-door fever screening squads dispatched to prevent unobserved contagion.\n  - Ward ZONE_SLUM_LAKE exhibits low clinic reporting despite high Breteau larval index. Active door-to-door fever screening squads dispatched to prevent unobserved contagion.\n---\n*Report generated deterministically by the Adaptive Dengue Surveillance Coordinator.*"
 }

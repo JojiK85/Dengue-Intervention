@@ -13,7 +13,7 @@ All 8 required scenarios from `Group 9 - Disease Prevention.pdf` were executed a
 | 5 | Diagnostic-Kit Shortage | City-wide diagnostic kit inventory crashed to 30 kits | Module 1 CSP detected conflict (status=INFEASIBLE_RELAXED); executed relaxed best-effort allocation | SUCCESS | `IsRelaxed=True, ConflictLogs=1` |
 | 6 | Field-Team Outage | Municipal squads reduced from 5 to 1 active team | Module 1 Search generated multi-stop vehicle route (transit time: 25.5 min) | SUCCESS | `RouteTime=25.5min` |
 | 7 | Hospital Crowding & Diversion | Central Civil Hospital reached 100% saturation (0 available beds) | Module 1 A* successfully diverted ambulances to secondary facility HOSP_NORTH_SUBDIV | SUCCESS | `DivertedTo=HOSP_NORTH_SUBDIV` |
-| 8 | Misleading Citizen Reports | 85 unverified citizen complaint calls flooded ZONE_WEST | Module 3 Bayes Net grounded risk in entomological priors (alert=GREEN, confidence=0.605) | SUCCESS | `Alert=GREEN, ConfidenceScore=0.605` |
+| 8 | Misleading Citizen Reports | 85 unverified calls + WhatsApp rumor flooded ZONE_WEST | Module 3 Bayes Net + Module 5 FieldParser grounded risk (alert=GREEN, conf=0.605, action=allocate_extra_tests) | SUCCESS | `Alert=GREEN, Conf=0.605, Mode=deterministic_grounded` |
 
 
 ### Verifiable Algorithmic Outcomes
@@ -21,3 +21,5 @@ All 8 required scenarios from `Group 9 - Disease Prevention.pdf` were executed a
 - **CSP:** Handled severe diagnostic kit stockouts with conflict explanations and relaxed best-effort allocations.
 - **Planning:** Execution monitor repaired schedules dynamically on monsoon downpours and case surges.
 - **Uncertainty:** Decoupled true risk from clinical reporting bias, successfully detecting under-reporting in peri-urban wards.
+- **Reinforcement Learning:** Tabular Q-Learning and SARSA learned ward-level policies balancing infection reduction, early detection, and resource cost.
+- **Multi-Agent GenAI:** Field parser flagged unverified WhatsApp rumors and PII while generating calm, provenance-tagged English advisories.

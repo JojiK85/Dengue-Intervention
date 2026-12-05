@@ -137,15 +137,24 @@ class ScenarioRunner:
             "daily_reported_cases": 1.0,
             "citizen_fever_calls": 85
         })
+        s8_reports = [
+            "WhatsApp forwarded message: hundreds dying in West Ward, lockdown coming! Call 9876543210",
+            "ASHA health worker note: stagnant water in open drain near Slum Lake canal with fever cluster.",
+        ]
+        s8_day = self.coordinator.run_day(8, raw_reports=s8_reports)
         s8_conf = s8_risk["confidence_score"]
         s8_alert = s8_risk["alert_level"]
+        s8_west_action = s8_day["ward_decisions"]["ZONE_WEST"]["selected_action"]
         scenario_results.append({
             "scenario_id": 8,
             "name": "Misleading Citizen Reports",
-            "trigger": "85 unverified citizen complaint calls flooded ZONE_WEST",
-            "module_response": f"Module 3 Bayes Net grounded risk in entomological priors (alert={s8_alert}, confidence={s8_conf})",
+            "trigger": "85 unverified calls + WhatsApp rumor flooded ZONE_WEST",
+            "module_response": (
+                f"Module 3 Bayes Net + Module 5 FieldParser grounded risk "
+                f"(alert={s8_alert}, conf={s8_conf}, action={s8_west_action})"
+            ),
             "system_status": "SUCCESS",
-            "key_metric": f"Alert={s8_alert}, ConfidenceScore={s8_conf}"
+            "key_metric": f"Alert={s8_alert}, Conf={s8_conf}, Mode={s8_day['multi_agent_mode']}"
         })
 
         df = pd.DataFrame(scenario_results)
@@ -167,6 +176,8 @@ class ScenarioRunner:
             f.write("- **CSP:** Handled severe diagnostic kit stockouts with conflict explanations and relaxed best-effort allocations.\n")
             f.write("- **Planning:** Execution monitor repaired schedules dynamically on monsoon downpours and case surges.\n")
             f.write("- **Uncertainty:** Decoupled true risk from clinical reporting bias, successfully detecting under-reporting in peri-urban wards.\n")
+            f.write("- **Reinforcement Learning:** Tabular Q-Learning and SARSA learned ward-level policies balancing infection reduction, early detection, and resource cost.\n")
+            f.write("- **Multi-Agent GenAI:** Field parser flagged unverified WhatsApp rumors and PII while generating calm, provenance-tagged English advisories.\n")
 
         logger.info(f"Saved scenario evaluation results to {csv_path} and {md_path}")
         return df

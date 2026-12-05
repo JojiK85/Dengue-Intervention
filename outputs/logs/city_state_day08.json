@@ -32,14 +32,13 @@
     },
     {
       "origin_zone": "ZONE_SLUM_LAKE",
-      "assigned_hospital": "HOSP_CIVIL_CENTRAL",
-      "available_beds": 25,
+      "assigned_hospital": "HOSP_SOUTH_GENERAL",
+      "available_beds": 5,
       "path": [
         "ZONE_SLUM_LAKE",
-        "DEPOT_CENTRAL_VECTOR",
-        "HOSP_CIVIL_CENTRAL"
+        "HOSP_SOUTH_GENERAL"
       ],
-      "travel_time_min": 6.2,
+      "travel_time_min": 7.9,
       "nodes_expanded": 3
     }
   ],
@@ -53,5 +52,235 @@
     "T14_source_reduction_ZONE_SLUM_LAKE"
   ],
   "project_duration_days": 4.0,
+  "rl_recommendations": {
+    "ZONE_CENTRAL": {
+      "state": [
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "action": "allocate_extra_tests",
+      "q_value": 20.643
+    },
+    "ZONE_NORTH": {
+      "state": [
+        2,
+        2,
+        1,
+        2,
+        1,
+        1
+      ],
+      "action": "allocate_extra_tests",
+      "q_value": 0.0
+    },
+    "ZONE_SOUTH": {
+      "state": [
+        0,
+        2,
+        1,
+        1,
+        1,
+        1
+      ],
+      "action": "allocate_extra_tests",
+      "q_value": 0.0
+    },
+    "ZONE_EAST": {
+      "state": [
+        0,
+        1,
+        0,
+        1,
+        1,
+        1
+      ],
+      "action": "allocate_extra_tests",
+      "q_value": 0.0
+    },
+    "ZONE_WEST": {
+      "state": [
+        0,
+        1,
+        0,
+        1,
+        1,
+        0
+      ],
+      "action": "issue_awareness_campaign",
+      "q_value": 18.239
+    },
+    "ZONE_SLUM_LAKE": {
+      "state": [
+        2,
+        2,
+        1,
+        2,
+        1,
+        1
+      ],
+      "action": "allocate_extra_tests",
+      "q_value": 0.0
+    }
+  },
+  "multi_agent_mode": "deterministic_grounded",
+  "multi_agent_brief": "Day 8 Multi-Agent Reconciliation: 6 HIGH-priority ward(s) (ZONE_CENTRAL, ZONE_EAST, ZONE_NORTH, ZONE_SLUM_LAKE, ZONE_SOUTH, ZONE_WEST); 2 field report(s) audited.",
+  "ward_decisions": {
+    "ZONE_CENTRAL": {
+      "selected_action": "allocate_extra_tests",
+      "priority": "HIGH",
+      "lead_agent": "LaboratoryAgent",
+      "rationale": "Low kit stock (15) or under-reporting flagged; CSP allocated 15 kits.",
+      "provenance_tags": [
+        "CityState:beds=28/60",
+        "CityState:breteau=14.0",
+        "CityState:kits=15",
+        "CityState:rain_mm=25.5",
+        "CityState:underreporting=False",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=15",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.79",
+        "Module3:posterior_risk=0.00",
+        "Module4_RL:action=allocate_extra_tests",
+        "Module5_Parser:reports=0"
+      ]
+    },
+    "ZONE_EAST": {
+      "selected_action": "allocate_extra_tests",
+      "priority": "HIGH",
+      "lead_agent": "LaboratoryAgent",
+      "rationale": "Low kit stock (15) or under-reporting flagged; CSP allocated 15 kits.",
+      "provenance_tags": [
+        "CityState:beds=15/40",
+        "CityState:breteau=22.6",
+        "CityState:kits=15",
+        "CityState:rain_mm=25.5",
+        "CityState:underreporting=False",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=15",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.19",
+        "Module3:posterior_risk=0.11",
+        "Module4_RL:action=allocate_extra_tests",
+        "Module5_Parser:reports=0"
+      ]
+    },
+    "ZONE_NORTH": {
+      "selected_action": "dispatch_surveillance_team",
+      "priority": "HIGH",
+      "lead_agent": "FieldWorkerAgent",
+      "rationale": "Unverified report or low surveillance confidence requires field verification.",
+      "provenance_tags": [
+        "CityState:beds=35/45",
+        "CityState:breteau=49.4",
+        "CityState:kits=75",
+        "CityState:rain_mm=25.5",
+        "CityState:underreporting=False",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=75",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.34",
+        "Module3:posterior_risk=0.65",
+        "Module4_RL:action=allocate_extra_tests",
+        "Module5_Parser:reports=0"
+      ]
+    },
+    "ZONE_SLUM_LAKE": {
+      "selected_action": "dispatch_surveillance_team",
+      "priority": "HIGH",
+      "lead_agent": "FieldWorkerAgent",
+      "rationale": "Unverified report or low surveillance confidence requires field verification.",
+      "provenance_tags": [
+        "CityState:beds=16/20",
+        "CityState:breteau=53.6",
+        "CityState:kits=75",
+        "CityState:rain_mm=25.5",
+        "CityState:underreporting=False",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=75",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.34",
+        "Module3:posterior_risk=0.65",
+        "Module4_RL:action=allocate_extra_tests",
+        "Module5_Parser:reports=1"
+      ]
+    },
+    "ZONE_SOUTH": {
+      "selected_action": "allocate_extra_tests",
+      "priority": "HIGH",
+      "lead_agent": "LaboratoryAgent",
+      "rationale": "Low kit stock (35) or under-reporting flagged; CSP allocated 35 kits.",
+      "provenance_tags": [
+        "CityState:beds=22/30",
+        "CityState:breteau=45.4",
+        "CityState:kits=35",
+        "CityState:rain_mm=25.5",
+        "CityState:underreporting=True",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=35",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.03",
+        "Module3:posterior_risk=0.34",
+        "Module4_RL:action=allocate_extra_tests",
+        "Module5_Parser:reports=0"
+      ]
+    },
+    "ZONE_WEST": {
+      "selected_action": "allocate_extra_tests",
+      "priority": "HIGH",
+      "lead_agent": "LaboratoryAgent",
+      "rationale": "Low kit stock (15) or under-reporting flagged; CSP allocated 15 kits.",
+      "provenance_tags": [
+        "CityState:beds=10/35",
+        "CityState:breteau=16.2",
+        "CityState:kits=15",
+        "CityState:rain_mm=25.5",
+        "CityState:underreporting=False",
+        "Module1:triage_routing",
+        "Module1_CSP:kits_assigned=15",
+        "Module2_CPM:critical_tasks=6",
+        "Module3:confidence=0.79",
+        "Module3:posterior_risk=0.00",
+        "Module4_RL:action=issue_awareness_campaign",
+        "Module5_Parser:reports=1"
+      ]
+    }
+  },
+  "advisories": {
+    "ZONE_CENTRAL": {
+      "ward_id": "ZONE_CENTRAL",
+      "english_advisory": "General prevention reminder for Central Ward (Unit-1 / Master Canteen): dengue risk remains moderate to low. Continue weekly household water checks. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "provenance": "Module3:risk=0.00,conf=0.79;Module4:allocate_extra_tests"
+    },
+    "ZONE_EAST": {
+      "ward_id": "ZONE_EAST",
+      "english_advisory": "Routine surveillance update for East Ward (Rasulgarh / Mancheswar): local mosquito conditions are under review. No confirmed surge is declared while field verification continues. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "provenance": "Module3:risk=0.11,conf=0.19;Module4:allocate_extra_tests"
+    },
+    "ZONE_NORTH": {
+      "ward_id": "ZONE_NORTH",
+      "english_advisory": "Routine surveillance update for North Ward (Patia / Chandrasekharpur): local mosquito conditions are under review. No confirmed surge is declared while field verification continues. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "provenance": "Module3:risk=0.65,conf=0.34;Module4:dispatch_surveillance_team"
+    },
+    "ZONE_SLUM_LAKE": {
+      "ward_id": "ZONE_SLUM_LAKE",
+      "english_advisory": "Routine surveillance update for Lake-Side Ward (Bindusagar / Slum Belt): local mosquito conditions are under review. No confirmed surge is declared while field verification continues. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "provenance": "Module3:risk=0.65,conf=0.34;Module4:dispatch_surveillance_team"
+    },
+    "ZONE_SOUTH": {
+      "ward_id": "ZONE_SOUTH",
+      "english_advisory": "Routine surveillance update for South Ward (Old Town / Samantarapur): local mosquito conditions are under review. No confirmed surge is declared while field verification continues. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "provenance": "Module3:risk=0.34,conf=0.03;Module4:allocate_extra_tests"
+    },
+    "ZONE_WEST": {
+      "ward_id": "ZONE_WEST",
+      "english_advisory": "General prevention reminder for West Ward (Khandagiri / Baramunda): dengue risk remains moderate to low. Continue weekly household water checks. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents, and visit the nearest municipal clinic if fever lasts over 2 days.",
+      "provenance": "Module3:risk=0.00,conf=0.79;Module4:allocate_extra_tests"
+    }
+  },
   "sitrep": "# MUNICIPAL DENGUE SITUATION REPORT (SITREP) - DAY 08\n**Jurisdiction:** Urban Municipal Corporation | **Surveillance Cycle:** Longitudinal 30-Day Simulation\n**Deterministic Decision-Support Engine:** Modules 1-3 (Search & CSP, Classical Planning, Bayesian Uncertainty)\n---\n### 1. Epidemiological Summary\n- **Total Clinically Reported Cases:** 29.0\n- **Estimated True Infection Burden:** 107.9 (accounting for under-reporting multipliers)\n- **Hospital Surge Bed Occupancy:** 126 occupied\n- **Diagnostic Test Kits Remaining:** 230\n- **High-Risk Wards (Alert ORANGE/RED):** ZONE_NORTH, ZONE_SLUM_LAKE\n- **Latent Under-Reporting Alerts:** ZONE_SOUTH\n\n### 2. Algorithmic Decisions & Resource Directives\n- **Module 3 (Bayesian Network):** Exact Variable Elimination inferred true outbreak risks; detected 1 under-reported sectors.\n- **Module 1 (CSP Allocator):** Allocation status: **FEASIBLE**. Enforced strict team travel times and high-risk coverage constraints.\n- **Module 2 (Intervention Planning):** Critical path activities governing schedule: `T3_surveillance_ZONE_NORTH, T5_field_inspection_ZONE_NORTH, T7_source_reduction_ZONE_NORTH`.\n\n### 3. Public Health Guidance & Preventative Advisories\n**Ward ZONE_NORTH (Alert RED, True Risk 0.65, Confidence 0.34):**\n  - Vector Control Directive: Immediate adulticide spraying and source reduction authorized.\n  - Clinical Guidance: Mobilize triage beds at nearest referral facility; distribute diagnostic kits.\n  - Citizen Advisory: Empty stagnant water coolers and overhead containers within 48 hours.\n**Ward ZONE_SLUM_LAKE (Alert RED, True Risk 0.65, Confidence 0.34):**\n  - Vector Control Directive: Immediate adulticide spraying and source reduction authorized.\n  - Clinical Guidance: Mobilize triage beds at nearest referral facility; distribute diagnostic kits.\n  - Citizen Advisory: Empty stagnant water coolers and overhead containers within 48 hours.\n\n**SPECIAL SURVEILLANCE DIRECTIVE (Under-Reporting Hotspots):**\n  - Ward ZONE_SOUTH exhibits low clinic reporting despite high Breteau larval index. Active door-to-door fever screening squads dispatched to prevent unobserved contagion.\n---\n*Report generated deterministically by the Adaptive Dengue Surveillance Coordinator.*"
 }

@@ -7,6 +7,8 @@ from src.module1_search import SearchEvaluator
 from src.module1_csp import DengueResourceAllocator, AllocationResult
 from src.module2_planning import InterventionPlanner, OnlineExecutionMonitor
 from src.module3_uncertainty import ZoneRiskEstimator
+from src.rl import TabularRLAgent, train_q_learning_and_sarsa
+from src.agents import CoordinatorAgent
 
 logger = setup_logger("coordinator")
 
@@ -64,7 +66,7 @@ def generate_deterministic_sitrep(
     return "\n".join(sitrep_lines)
 
 class AdaptiveDengueCoordinator:
-    def __init__(self, city_state: Optional[CityState] = None):
+    def __init__(self, city_state: Optional[CityState] = None, rl_agent: Optional[TabularRLAgent] = None):
         self.city_state = city_state or CityState()
         self.risk_estimator = ZoneRiskEstimator()
         self.search_evaluator = SearchEvaluator(self.city_state)
@@ -74,11 +76,29 @@ class AdaptiveDengueCoordinator:
         self.planner = InterventionPlanner(target_zones)
         self.monitor = OnlineExecutionMonitor(target_zones)
 
+        if rl_agent is not None:
+            self.rl_agent = rl_agent
+        else:
+            rl_bundle = train_q_learning_and_sarsa(episodes=150)
+            self.rl_agent = rl_bundle["q_agent"]
+        self.multi_agent_coordinator = CoordinatorAgent()
+
+    def _snapshot_to_rl_state(self, snap: Any) -> tuple:
+        risk_bin = 2 if snap.risk_score >= 0.65 else (1 if snap.risk_score >= 0.35 else 0)
+        bi_bin = 2 if snap.breteau_index >= 30.0 else (1 if snap.breteau_index >= 15.0 else 0)
+        occ = snap.beds_occupied / max(1, snap.beds_capacity)
+        hosp_bin = 2 if occ >= 0.85 else (1 if occ >= 0.60 else 0)
+        kit_bin = 0 if snap.kits_remaining < 15 else (1 if snap.kits_remaining < 40 else 2)
+        rain_bin = 2 if snap.rainfall_mm >= 40.0 else (1 if snap.rainfall_mm >= 15.0 else 0)
+        unc_bin = 1 if snap.confidence_score < 0.65 else 0
+        return (risk_bin, bi_bin, hosp_bin, kit_bin, rain_bin, unc_bin)
+
     def run_day(
         self,
         day: int,
         weather_override: Optional[Dict[str, float]] = None,
-        resource_override: Optional[Dict[str, int]] = None
+        resource_override: Optional[Dict[str, int]] = None,
+        raw_reports: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         self.city_state.current_day = day
         logger.info(f"=== Commencing Decision Pipeline for Day {day:02d} ===")
@@ -146,6 +166,22 @@ class AdaptiveDengueCoordinator:
         stages = self.planner.analyze_parallel_stages(multi_zone_plan)
         cpm_tasks, critical_path, project_duration = self.planner.build_cpm_schedule(multi_zone_plan)
 
+        rl_recommendations: Dict[str, Dict[str, Any]] = {}
+        for zid, snap in self.city_state.zone_snapshots.items():
+            state_tuple = self._snapshot_to_rl_state(snap)
+            action_name, q_val = self.rl_agent.recommend_ward_action(state_tuple)
+            rl_recommendations[zid] = {"state": state_tuple, "action": action_name, "q_value": round(q_val, 3)}
+
+        csp_kits = {zid: alloc.get("kits", 0) for zid, alloc in csp_result.allocation.items()}
+        ma_plan = self.multi_agent_coordinator.coordinate_day(
+            city_state=self.city_state,
+            day=day,
+            csp_kits=csp_kits,
+            critical_path=critical_path,
+            rl_recommendations=rl_recommendations,
+            raw_reports=raw_reports,
+        )
+
         sitrep_text = generate_deterministic_sitrep(self.city_state, day, csp_result.status, critical_path)
 
         daily_summary = {
@@ -158,7 +194,12 @@ class AdaptiveDengueCoordinator:
             "planning_stages_count": len(stages),
             "critical_path": critical_path,
             "project_duration_days": project_duration,
-            "sitrep": sitrep_text
+            "rl_recommendations": rl_recommendations,
+            "multi_agent_mode": ma_plan.engine_mode,
+            "multi_agent_brief": ma_plan.executive_brief,
+            "ward_decisions": ma_plan.ward_decisions,
+            "advisories": ma_plan.advisories,
+            "sitrep": sitrep_text,
         }
 
         log_dir = get_outputs_dir() / "logs"

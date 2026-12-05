@@ -1,0 +1,6 @@
+policy,mean_reward,std_reward,mean_new_infections,mean_peak_hospital_load,mean_underreported_detections,mean_action_cost
+Q-Learning (Trained),263.93,37.22,176.43,0.569,13.8,216.9
+SARSA (Trained),296.37,20.83,188.69,0.57,12.6,174.38
+Greedy Risk-Based,328.97,26.13,169.65,0.565,0.0,139.58
+Fixed Periodic,323.05,14.4,160.22,0.567,8.0,235.8
+No-Intervention,112.47,26.92,288.55,0.572,0.0,18.0

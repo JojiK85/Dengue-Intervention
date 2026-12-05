@@ -285,5 +285,73 @@ def generate_all_plots(city_state: CityState, output_dir: Optional[Path] = None)
     except Exception as e:
         logger.error(f"Error plotting spatial_transmission_network: {e}")
 
+    # Plot 7: Module 4 RL Training Curves & Baseline Comparison
+    try:
+        tables_dir = output_dir.parent / "tables"
+        rewards_path = tables_dir / "rl_training_rewards.csv"
+        comp_path = tables_dir / "rl_baseline_comparison.csv"
+        if rewards_path.exists() and comp_path.exists():
+            rdf = pd.read_csv(rewards_path)
+            cdf = pd.read_csv(comp_path)
+            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.8))
+
+            ax1.plot(rdf["episode"], rdf["q_learning_reward"].rolling(10, min_periods=1).mean(), label="Q-Learning (10-ep avg)", color="#1f77b4", linewidth=2)
+            ax1.plot(rdf["episode"], rdf["sarsa_reward"].rolling(10, min_periods=1).mean(), label="SARSA (10-ep avg)", color="#ff7f0e", linewidth=2)
+            ax1.set_title("Module 4: RL Episode Reward Convergence", fontweight="bold")
+            ax1.set_xlabel("Training Episode")
+            ax1.set_ylabel("Cumulative Reward")
+            ax1.grid(alpha=0.3)
+            ax1.legend()
+
+            colors = ["#2ecc71" if "Q-Learning" in p or "SARSA" in p else "#7f8c8d" for p in cdf["policy"]]
+            ax2.barh(cdf["policy"], cdf["mean_reward"], xerr=cdf["std_reward"], color=colors, edgecolor="black")
+            ax2.set_title("Module 4: RL vs Classical Baselines (5 Seeds)", fontweight="bold")
+            ax2.set_xlabel("Mean Episode Reward")
+            ax2.grid(axis="x", alpha=0.3)
+
+            plt.tight_layout()
+            p9 = output_dir / "rl_training_and_baselines.png"
+            fig.savefig(p9, dpi=200)
+            plt.close(fig)
+            generated_plots["rl_training_and_baselines"] = p9
+    except Exception as e:
+        logger.error(f"Error plotting rl_training_and_baselines: {e}")
+
+    # Plot 8: End-to-End 5-Module Pipeline Dashboard across 6 Wards
+    try:
+        snaps = sorted(city_state.zone_snapshots.values(), key=lambda s: s.zone_id)
+        if snaps:
+            wards = [s.zone_id.replace("ZONE_", "") for s in snaps]
+            risks = [s.risk_score for s in snaps]
+            confs = [s.confidence_score for s in snaps]
+            bi_vals = [s.breteau_index for s in snaps]
+
+            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.8))
+            x = np.arange(len(wards))
+            w = 0.35
+            ax1.bar(x - w / 2, risks, w, label="Bayesian Posterior Risk", color="#e74c3c", edgecolor="black")
+            ax1.bar(x + w / 2, confs, w, label="Surveillance Confidence", color="#3498db", edgecolor="black")
+            ax1.set_xticks(x)
+            ax1.set_xticklabels(wards, rotation=20)
+            ax1.set_ylim(0, 1.08)
+            ax1.set_title("Modules 1-5: Ward Risk vs Surveillance Confidence", fontweight="bold")
+            ax1.legend()
+            ax1.grid(axis="y", alpha=0.3)
+
+            ax2.bar(wards, bi_vals, color="#f39c12", edgecolor="black")
+            ax2.axhline(20.0, color="#c0392b", linestyle="--", linewidth=1.2, label="Vector Threshold (BI=20)")
+            ax2.set_title("Entomological Breteau Index by Ward", fontweight="bold")
+            ax2.tick_params(axis="x", rotation=20)
+            ax2.legend()
+            ax2.grid(axis="y", alpha=0.3)
+
+            plt.tight_layout()
+            p10 = output_dir / "end_to_end_pipeline_dashboard.png"
+            fig.savefig(p10, dpi=200)
+            plt.close(fig)
+            generated_plots["end_to_end_pipeline_dashboard"] = p10
+    except Exception as e:
+        logger.error(f"Error plotting end_to_end_pipeline_dashboard: {e}")
+
     logger.info(f"Successfully generated {len(generated_plots)} publication-grade plots in {output_dir}")
     return generated_plots
