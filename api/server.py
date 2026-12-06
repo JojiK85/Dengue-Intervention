@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,10 +15,10 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from src.city_state import CityState, get_project_root, setup_logger
-from src.coordinator import AdaptiveDengueCoordinator, generate_deterministic_sitrep
+from src.city_state import REFERRAL_BEDS_REQUIRED, CityState, get_project_root, setup_logger
+from src.coordinator import AdaptiveDengueCoordinator
 from src.dashboard_api import simulation_router, trained_policy
-from src.scenario_inputs import SimulationRequest, input_limits
+from src.scenario_inputs import SIMULATION_DAYS, SimulationRequest, input_limits
 from src.data_generator import generate_all_synthetic_data
 from src.module1_csp import DengueResourceAllocator
 from src.module1_search import (
@@ -55,135 +55,51 @@ generate_all_synthetic_data(overwrite=False)
 _TIMELINE_CACHE: Optional[List[Dict[str, Any]]] = None
 
 
-def _weather_regime(day: int) -> str:
-    if 11 <= day <= 15:
-        return "Monsoon Surge"
-    if 20 <= day <= 24:
-        return "Heatwave"
-    return "Baseline"
-
-
-def _apply_day_weather(city_state: CityState, day: int) -> None:
-    if not city_state.weather_data.empty:
-        day_weather = city_state.weather_data[city_state.weather_data["day"] == day]
-        for _, row in day_weather.iterrows():
-            zid = str(row["zone_id"])
-            if zid in city_state.zone_snapshots:
-                snap = city_state.zone_snapshots[zid]
-                snap.rainfall_mm = float(row.get("rainfall_mm", 10.0))
-                snap.temp_c = float(row.get("temperature_c", 29.0))
-                snap.humidity_pct = float(row.get("humidity_pct", 72.0))
-                snap.breteau_index = float(row.get("breteau_index", 15.0))
-                snap.confirmed_cases = float(row.get("daily_reported_cases", 5.0))
+def _close_hospitals(city: CityState, hospital_ids: List[str]) -> None:
+    hospitals = set(city.get_hospital_ids())
+    if not set(hospital_ids).issubset(hospitals):
+        raise HTTPException(status_code=422, detail="Choose an available hospital.")
+    for node in hospital_ids:
+        city.infra_graph.nodes[node]["available_beds"] = 0
 
 
 def _run_isolated_day(
-    city_state: CityState,
+    coordinator: AdaptiveDengueCoordinator,
     day: int,
     weather_override: Optional[Dict[str, float]] = None,
     resource_override: Optional[Dict[str, int]] = None,
-    saturated_hospitals: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    city_state.current_day = day
-    for snap in city_state.zone_snapshots.values():
-        snap.day = day
-
-    _apply_day_weather(city_state, day)
-
-    if weather_override:
-        for snap in city_state.zone_snapshots.values():
-            if weather_override.get("rainfall_mm") is not None:
-                snap.rainfall_mm = float(weather_override["rainfall_mm"])
-            if weather_override.get("temp_c") is not None:
-                snap.temp_c = float(weather_override["temp_c"])
-
-    if saturated_hospitals:
-        for hid in saturated_hospitals:
-            if hid in city_state.infra_graph.nodes:
-                city_state.infra_graph.nodes[hid]["available_beds"] = 0
-
-    risk_estimator = ZoneRiskEstimator()
-    with tempfile.TemporaryDirectory() as tmpdir:
-        risk_estimator.evaluate_city_surveillance(city_state, output_dir=Path(tmpdir))
-
-    zone_risks = {zid: snap.alert_level for zid, snap in city_state.zone_snapshots.items()}
-    avail_teams = int(resource_override.get("teams", 5)) if resource_override else 5
-    avail_kits = int(resource_override.get("kits", 350)) if resource_override else 350
-    avail_beds = int(resource_override.get("beds", 80)) if resource_override else 80
-
-    csp_allocator = DengueResourceAllocator(city_state)
-    csp_result = csp_allocator.allocate_resources(
-        zone_risks=zone_risks,
-        available_teams=avail_teams,
-        total_kits=avail_kits,
-        total_beds=avail_beds,
+    city = coordinator.city_state
+    result = coordinator.run_day(
+        day, weather_override=weather_override, resource_override=resource_override, save_artifacts=False,
     )
-
-    for zid, alloc in csp_result.allocation.items():
-        if zid in city_state.zone_snapshots:
-            city_state.zone_snapshots[zid].teams_active = alloc.get("teams", 0)
-            city_state.zone_snapshots[zid].kits_remaining = alloc.get("kits", 0)
-
-    search_evaluator = SearchEvaluator(city_state)
-    routing_actions: List[Dict[str, Any]] = []
-    for zid, snap in city_state.zone_snapshots.items():
-        if snap.alert_level in ["RED", "ORANGE"]:
-            routing_actions.append(search_evaluator.route_patient_to_best_hospital(zid, min_beds_required=2))
-
-    target_zones = city_state.get_zone_ids()
-    planner = InterventionPlanner(target_zones)
-    goals_by_zone: Dict[str, set] = {}
-    for zid, snap in city_state.zone_snapshots.items():
-        if snap.alert_level in ["RED", "ORANGE"]:
-            goals_by_zone[zid] = {
-                f"surveillance_active_{zid}",
-                f"breeding_containers_cleared_{zid}",
-                f"adult_vectors_reduced_{zid}",
-                f"surge_beds_mobilized_{zid}",
-            }
-        else:
-            goals_by_zone[zid] = {f"surveillance_active_{zid}"}
-
-    initial_state = {f"zone_active_{zid}" for zid in target_zones}
-    current_weather = (
-        "Rain"
-        if any(s.rainfall_mm >= 50.0 for s in city_state.zone_snapshots.values())
-        else "Clear"
-    )
-    multi_zone_plan = planner.build_multi_zone_plan(initial_state, goals_by_zone, current_weather)
-    stages = planner.analyze_parallel_stages(multi_zone_plan)
-    cpm_tasks, critical_path, project_duration = planner.build_cpm_schedule(multi_zone_plan)
-    sitrep_text = generate_deterministic_sitrep(city_state, day, csp_result.status, critical_path)
-
-    hospitals = []
-    for n, d in city_state.infra_graph.nodes(data=True):
-        if d.get("node_type") == "hospital":
-            hospitals.append(
-                {
-                    "facility_id": n,
-                    "name": d.get("name", n),
-                    "total_beds": int(d.get("total_beds", 0)),
-                    "available_beds": int(d.get("available_beds", 0)),
-                }
-            )
-
+    if result["weather_mode"] == "Rain":
+        weather_regime = "Monsoon Surge"
+    elif any(snap.temp_c >= 32 for snap in city.zone_snapshots.values()):
+        weather_regime = "Heatwave"
+    else:
+        weather_regime = "Baseline"
     return {
         "day": day,
-        "weather_regime": _weather_regime(day),
-        "weather_mode": current_weather,
-        "city_summary": city_state.get_summary_snapshot(),
-        "zones": {zid: snap.to_dict() for zid, snap in sorted(city_state.zone_snapshots.items())},
-        "hospitals": hospitals,
-        "csp": csp_result.to_dict(),
-        "routing_actions": routing_actions,
+        "weather_regime": weather_regime,
+        "weather_mode": result["weather_mode"],
+        "city_summary": result["city_summary"],
+        "zones": {zid: snap.to_dict() for zid, snap in sorted(city.zone_snapshots.items())},
+        "hospitals": [
+            {"facility_id": node, **{key: city.infra_graph.nodes[node][key]
+                                    for key in ("name", "total_beds", "available_beds")}}
+            for node in city.get_hospital_ids()
+        ],
+        "csp": result["csp"],
+        "routing_actions": result["routing_actions"],
         "planning": {
-            "stages_count": len(stages),
-            "stages": stages,
-            "cpm_tasks": [t.to_dict() for t in cpm_tasks],
-            "critical_path": critical_path,
-            "project_duration_days": project_duration,
+            "stages_count": result["planning_stages_count"],
+            "stages": result["planning_stages"],
+            "cpm_tasks": result["planning_tasks"],
+            "critical_path": result["critical_path"],
+            "project_duration_days": result["project_duration_days"],
         },
-        "sitrep": sitrep_text,
+        "sitrep": result["sitrep"],
     }
 
 
@@ -191,7 +107,8 @@ def _get_timeline(force_refresh: bool = False) -> List[Dict[str, Any]]:
     global _TIMELINE_CACHE
     if _TIMELINE_CACHE is None or force_refresh:
         city = CityState()
-        _TIMELINE_CACHE = [_run_isolated_day(city, d) for d in range(1, 31)]
+        coordinator = AdaptiveDengueCoordinator(city, rl_agent=trained_policy("q_learning"))
+        _TIMELINE_CACHE = [_run_isolated_day(coordinator, day) for day in range(1, SIMULATION_DAYS + 1)]
     return _TIMELINE_CACHE
 
 
@@ -205,12 +122,17 @@ class SimulateDayRequest(BaseModel):
     saturated_hospitals: List[str] = Field(default_factory=list)
 
 
-class SearchCompareRequest(BaseModel):
+class HospitalRouteRequest(BaseModel):
+    origin: str
+    saturated_hospitals: List[str] = Field(default_factory=list)
+
+
+class SearchCompareRequest(HospitalRouteRequest):
     origin: str = "ZONE_SOUTH"
     destination: str = "HOSP_CIVIL_CENTRAL"
-    saturated_hospitals: List[str] = Field(default_factory=list)
-    min_beds_required: int = Field(default=2, ge=1, le=50)
+    min_beds_required: int = Field(default=REFERRAL_BEDS_REQUIRED, ge=1, le=50)
     day: int = Field(default=14, ge=1, le=30)
+    include_hospital_diversion: bool = True
 
 
 _INPUT_LIMITS = input_limits()
@@ -218,16 +140,8 @@ _SCENARIO_DEFAULTS = SimulationRequest()
 
 
 class CspAllocateRequest(BaseModel):
-    zone_risks: Dict[str, str] = Field(
-        default_factory=lambda: {
-            "ZONE_CENTRAL": "YELLOW",
-            "ZONE_EAST": "ORANGE",
-            "ZONE_NORTH": "RED",
-            "ZONE_SLUM_LAKE": "RED",
-            "ZONE_SOUTH": "ORANGE",
-            "ZONE_WEST": "GREEN",
-        }
-    )
+    day: int = Field(default=_SCENARIO_DEFAULTS.day, ge=1, le=SIMULATION_DAYS)
+    zone_risks: Dict[str, str] = Field(default_factory=dict)
     available_teams: int = Field(default=_SCENARIO_DEFAULTS.teams, ge=0, le=_INPUT_LIMITS["teams"]["max"])
     total_kits: int = Field(default=_SCENARIO_DEFAULTS.kits, ge=0, le=_INPUT_LIMITS["kits"]["max"])
     total_beds: int = Field(default=_SCENARIO_DEFAULTS.beds, ge=0, le=_INPUT_LIMITS["beds"]["max"])
@@ -240,23 +154,26 @@ class CspAllocateRequest(BaseModel):
 
 class PlanningReplanRequest(BaseModel):
     target_zones: List[str] = Field(default_factory=lambda: ["ZONE_NORTH", "ZONE_SLUM_LAKE"])
-    weather: str = "Clear"
-    disruption_type: Optional[str] = None
+    weather: Literal["Clear", "Rain"] = "Clear"
+    disruption_type: Literal["surge", "heavy_rainfall", "team_unavailable", "weak_efficacy"] | None = None
     disruption_stage_id: int = Field(default=1, ge=1)
-    disruption_zone: str = "ZONE_NORTH"
+    disruption_zone: str | None = None
 
 
 class UncertaintyInferRequest(BaseModel):
     zone_id: str = "ZONE_SLUM_LAKE"
-    rainfall_mm: float = Field(default=62.0, ge=0.0, le=300.0)
-    temperature_c: float = Field(default=28.5, ge=10.0, le=50.0)
-    humidity_pct: float = Field(default=84.0, ge=0.0, le=100.0)
-    breteau_index: float = Field(default=38.0, ge=0.0, le=120.0)
-    mobility_influx: float = Field(default=0.28, ge=0.0, le=1.0)
-    clinic_access_ratio: float = Field(default=0.28, ge=0.0, le=1.0)
-    daily_reported_cases: float | None = Field(default=3.0, ge=0.0, le=500.0)
+    day: int = Field(default=_SCENARIO_DEFAULTS.day, ge=1, le=SIMULATION_DAYS)
+    rainfall_mm: float | None = Field(default=None, ge=0.0, le=500.0)
+    temperature_c: float | None = Field(default=None, ge=10.0, le=50.0)
+    humidity_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    breteau_index: float | None = Field(default=None, ge=0.0, le=120.0)
+    mobility_influx: float | None = Field(default=None, ge=0.0, le=1.0)
+    clinic_access_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
+    daily_reported_cases: float | None = Field(default=None, ge=0.0, le=100000.0)
     suspected_cases: int | None = Field(default=None, ge=0, le=100000)
-    underreporting_factor: float = Field(default=4.8, ge=1.0, le=10.0)
+    underreporting_factor: float | None = Field(default=None, ge=1.0, le=10.0)
+    field_vector_signal: bool | None = None
+    hospital_strain_observed: bool | None = None
 
 
 @app.get("/api/health")
@@ -275,6 +192,8 @@ def health_check() -> Dict[str, Any]:
 def get_city_topology() -> Dict[str, Any]:
     city = CityState()
     zones = city.zones.to_dict(orient="records") if not city.zones.empty else []
+    for zone in zones:
+        zone["mobility_influx"] = city.commuter_influx(zone["zone_id"])
     facilities = city.infrastructure.to_dict(orient="records") if not city.infrastructure.empty else []
 
     road_edges = []
@@ -311,6 +230,8 @@ def get_simulation_timeline(refresh: bool = False) -> Dict[str, Any]:
 @app.post("/api/simulation/simulate-day")
 def simulate_what_if_day(req: SimulateDayRequest) -> Dict[str, Any]:
     city = CityState()
+    _close_hospitals(city, req.saturated_hospitals)
+    coordinator = AdaptiveDengueCoordinator(city, rl_agent=trained_policy("q_learning"))
     weather_override = {}
     if req.rainfall_mm is not None:
         weather_override["rainfall_mm"] = req.rainfall_mm
@@ -318,21 +239,26 @@ def simulate_what_if_day(req: SimulateDayRequest) -> Dict[str, Any]:
         weather_override["temp_c"] = req.temp_c
 
     return _run_isolated_day(
-        city_state=city,
+        coordinator=coordinator,
         day=req.day,
         weather_override=weather_override or None,
         resource_override={"teams": req.teams, "kits": req.kits, "beds": req.beds},
-        saturated_hospitals=req.saturated_hospitals,
     )
+
+
+@app.post("/api/search/hospital-route")
+def find_hospital_route(req: HospitalRouteRequest) -> Dict[str, Any]:
+    city = CityState()
+    if req.origin not in city.zone_snapshots:
+        raise HTTPException(status_code=422, detail="Choose an available origin ward.")
+    _close_hospitals(city, req.saturated_hospitals)
+    return SearchEvaluator(city).route_patient_to_best_hospital(req.origin, REFERRAL_BEDS_REQUIRED)
 
 
 @app.post("/api/search/compare")
 def compare_search_algorithms(req: SearchCompareRequest) -> Dict[str, Any]:
     city = CityState()
-    _apply_day_weather(city, req.day)
-    for hid in req.saturated_hospitals:
-        if hid in city.infra_graph.nodes:
-            city.infra_graph.nodes[hid]["available_beds"] = 0
+    _close_hospitals(city, req.saturated_hospitals)
 
     if req.origin not in city.infra_graph or req.destination not in city.infra_graph:
         raise HTTPException(status_code=400, detail="Invalid origin or destination node ID.")
@@ -347,7 +273,7 @@ def compare_search_algorithms(req: SearchCompareRequest) -> Dict[str, Any]:
     evaluator = SearchEvaluator(city)
     best_hospital_route = (
         evaluator.route_patient_to_best_hospital(req.origin, min_beds_required=req.min_beds_required)
-        if req.origin in city.zone_snapshots
+        if req.include_hospital_diversion and req.origin in city.zone_snapshots
         else None
     )
     pathways = (
@@ -368,10 +294,13 @@ def compare_search_algorithms(req: SearchCompareRequest) -> Dict[str, Any]:
 @app.post("/api/csp/allocate")
 def run_csp_allocation(req: CspAllocateRequest) -> Dict[str, Any]:
     city = CityState()
-    for node in req.saturated_hospitals:
-        if node not in city.get_hospital_ids():
-            raise HTTPException(status_code=422, detail="Choose an available hospital.")
-        city.infra_graph.nodes[node]["available_beds"] = 0
+    _close_hospitals(city, req.saturated_hospitals)
+    if not set(req.zone_risks).issubset(city.zone_snapshots):
+        raise HTTPException(status_code=422, detail="Choose available wards for risk overrides.")
+    if not set(req.zone_risks.values()) <= {"GREEN", "YELLOW", "ORANGE", "RED"}:
+        raise HTTPException(status_code=422, detail="Choose GREEN, YELLOW, ORANGE or RED for ward risk.")
+    city.apply_daily_observations(req.day)
+    ZoneRiskEstimator().evaluate_city_surveillance(city, save_artifacts=False)
     allocator = DengueResourceAllocator(city)
     result = allocator.allocate_resources(
         zone_risks=req.zone_risks,
@@ -388,7 +317,9 @@ def run_csp_allocation(req: CspAllocateRequest) -> Dict[str, Any]:
 @app.post("/api/planning/replan")
 def run_planning_and_replan(req: PlanningReplanRequest) -> Dict[str, Any]:
     city = CityState()
-    valid_zones = [z for z in req.target_zones if z in city.zone_snapshots] or city.get_zone_ids()[:2]
+    valid_zones = list(dict.fromkeys(req.target_zones))
+    if not valid_zones or not set(valid_zones).issubset(city.zone_snapshots):
+        raise HTTPException(status_code=422, detail="Choose one or more available target wards.")
     planner = InterventionPlanner(valid_zones)
     initial_state = {f"zone_active_{z}" for z in valid_zones}
     goals_by_zone = {
@@ -408,12 +339,16 @@ def run_planning_and_replan(req: PlanningReplanRequest) -> Dict[str, Any]:
 
     replan_trace = None
     if req.disruption_type:
+        if req.disruption_zone is not None and req.disruption_zone not in valid_zones:
+            raise HTTPException(status_code=422, detail="Choose a disruption ward from the plan.")
+        if not any(stage["stage_id"] == req.disruption_stage_id for stage in stages):
+            raise HTTPException(status_code=422, detail="Choose an existing plan stage for the disruption.")
         monitor = OnlineExecutionMonitor(valid_zones)
         disruptions = [
             {
                 "stage_id": req.disruption_stage_id,
                 "type": req.disruption_type,
-                "zone": req.disruption_zone if req.disruption_zone in valid_zones else valid_zones[0],
+                "zone": req.disruption_zone or valid_zones[0],
             }
         ]
         replan_trace = monitor.execute_with_monitoring(stages, disruptions=disruptions)
@@ -431,19 +366,28 @@ def run_planning_and_replan(req: PlanningReplanRequest) -> Dict[str, Any]:
 
 @app.post("/api/uncertainty/infer")
 def infer_bayesian_risk(req: UncertaintyInferRequest) -> Dict[str, Any]:
+    city = CityState()
+    if req.zone_id not in city.zone_snapshots:
+        raise HTTPException(status_code=422, detail="Choose an available ward.")
+    city.apply_daily_observations(req.day)
+    snap = city.zone_snapshots[req.zone_id]
+    zone = city.zones.set_index("zone_id").loc[req.zone_id]
     bn = DengueBayesianNetwork()
     estimator = ZoneRiskEstimator(bn)
     raw_features = {
-        "rainfall_mm": req.rainfall_mm,
-        "temperature_c": req.temperature_c,
-        "humidity_pct": req.humidity_pct,
-        "breteau_index": req.breteau_index,
-        "mobility_influx": req.mobility_influx,
-        "clinic_access_ratio": req.clinic_access_ratio,
-        "daily_reported_cases": req.daily_reported_cases,
-        "suspected_cases": req.suspected_cases,
-        "underreporting_factor": req.underreporting_factor,
+        "rainfall_mm": snap.rainfall_mm,
+        "temperature_c": snap.temp_c,
+        "humidity_pct": snap.humidity_pct,
+        "breteau_index": snap.breteau_index,
+        "mobility_influx": city.commuter_influx(req.zone_id),
+        "clinic_access_ratio": float(zone["clinic_access_ratio"]),
+        "daily_reported_cases": None if snap.report_missing else snap.confirmed_cases,
+        "suspected_cases": snap.suspected_cases,
+        "underreporting_factor": float(zone["underreporting_factor"]),
     }
+    raw_features.update(req.model_dump(exclude={"day", "zone_id"}, exclude_none=True))
+    if "daily_reported_cases" in req.model_fields_set:
+        raw_features["daily_reported_cases"] = req.daily_reported_cases
     res = estimator.estimate_zone_risk(req.zone_id, raw_features)
     ve = VariableElimination(bn)
     hospital_strain = ve.query("HospitalStrain", res["evidence"])

@@ -271,7 +271,7 @@ class ZoneRiskEstimator:
         if "breteau_index" in raw_features:
             index = float(raw_features["breteau_index"])
             evidence["BreteauIndex"] = "VeryHigh" if index >= 40 else "High" if index >= 20 else "Low"
-        if "mobility_influx" in raw_features:
+        if raw_features.get("mobility_influx") is not None:
             evidence["MobilityInflux"] = "High" if float(raw_features["mobility_influx"]) >= 0.20 else "Low"
         if "clinic_access_ratio" in raw_features:
             evidence["HealthcareAccess"] = "High" if float(raw_features["clinic_access_ratio"]) >= 0.50 else "Low"
@@ -285,8 +285,8 @@ class ZoneRiskEstimator:
                 evidence["ReportedCases"] = "Low"
         if raw_features.get("suspected_cases") is not None:
             evidence["SuspectedCases"] = "Present" if raw_features["suspected_cases"] > 0 else "Absent"
-        if raw_features.get("field_vector_signal"):
-            evidence["FieldVectorSignal"] = "Present"
+        if raw_features.get("field_vector_signal") is not None:
+            evidence["FieldVectorSignal"] = "Present" if raw_features["field_vector_signal"] else "Absent"
         if raw_features.get("hospital_strain_observed") is not None:
             evidence["HospitalStrain"] = "High" if raw_features["hospital_strain_observed"] else "Normal"
         return evidence
@@ -319,6 +319,7 @@ class ZoneRiskEstimator:
             "zone_id": zone_id, "evidence": discrete_ev, "posterior_risk": posterior_risk,
             "p_high": p_high, "p_mod": p_mod, "p_low": p_low, "alert_level": alert,
             "underreporting_detected": underreporting, "confidence_score": confidence,
+            "report_missing": reported_discrete is None,
             "estimated_true_cases": est_true_cases
         }
 
@@ -340,6 +341,7 @@ class ZoneRiskEstimator:
                 "daily_reported_cases": snap.confirmed_cases,
                 "report_missing": snap.report_missing,
                 "suspected_cases": snap.suspected_cases,
+                "mobility_influx": city_state.commuter_influx(zid),
                 "clinic_access_ratio": access,
                 "underreporting_factor": mult
             }

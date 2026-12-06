@@ -16,10 +16,12 @@ def render_scenarios_agents_page(coordinator: Any, daily_result: Dict[str, Any],
 
     if st.button("Run All 8 Stress Scenarios Now"):
         with st.spinner("Running all 8 scenarios across Modules 1-5..."):
-            df_scenarios = ScenarioRunner().run_all_8_scenarios()
-            st.success("All 8 scenarios completed.")
+            df_scenarios = ScenarioRunner(coordinator).run_all_scenarios()
+            passed = (df_scenarios["system_status"] == "PASS").sum()
+            st.write(f"{passed} of {len(df_scenarios)} scenario checks passed.")
             st.dataframe(df_scenarios, use_container_width=True, hide_index=True)
     elif summary_csv.exists():
+        st.caption("Saved scenario report. Run the checks above for current results.")
         st.dataframe(pd.read_csv(summary_csv), use_container_width=True, hide_index=True)
     else:
         st.info("Click the button above or run `python final_project/main.py --scenarios` to generate scenario results.")

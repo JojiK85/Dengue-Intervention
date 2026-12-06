@@ -1,8 +1,8 @@
 import json
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Tuple, Callable
+from typing import Dict, List, Any, Optional, Tuple, Callable, Set
 
 import networkx as nx
 
@@ -187,8 +187,8 @@ class ConflictExplainer:
             )
         if total_bed_demand > avail_beds:
             reasons.append(
-                f"Hospital Bed Saturation: Requested surge capacity of {total_bed_demand} beds "
-                f"exceeds available free beds of {avail_beds} (deficit: {total_bed_demand - avail_beds})."
+                f"Requested surge capacity of {total_bed_demand} beds "
+                f"exceeds the citywide allocation budget of {avail_beds} (deficit: {total_bed_demand - avail_beds})."
             )
 
         high_risk_zones = [z for z, r in zone_risks.items() if r in ["High", "Critical", "ORANGE", "RED"]]
@@ -241,11 +241,13 @@ class AllocationResult:
     allocation: Dict[str, Dict[str, Any]]
     conflicts: List[str]
     is_relaxed: bool
+    requirements: Dict[str, Dict[str, int]] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "status": self.status,
             "allocation": self.allocation,
+            "requirements": self.requirements,
             "conflicts": self.conflicts,
             "is_relaxed": self.is_relaxed
         }
@@ -264,6 +266,8 @@ class DengueResourceAllocator:
         vehicles: int = 5,
         spraying_units: Optional[int] = None,
         response_minutes: int = 30,
+        field_service_zones: Optional[Set[str]] = None,
+        spraying_zones: Optional[Set[str]] = None,
     ) -> AllocationResult:
         graph = self.city_state.infra_graph
         risks = {zone: (zone_risks or {}).get(zone, self.city_state.zone_snapshots[zone].alert_level)
@@ -275,18 +279,19 @@ class DengueResourceAllocator:
         ))
         priority = {zone: index for index, zone in enumerate(zones)}
         demands = {}
+        field_service_zones = field_service_zones or set()
         for zone in zones:
             rank = risk_rank.get(risks[zone], 1)
             teams, kits, beds = (1, 75, 15) if rank >= 3 else (0, 35, 5) if rank == 2 else (0, 15, 0)
-            demands[zone] = {"teams": teams, "kits": kits, "beds": beds}
+            demands[zone] = {"teams": int(teams or zone in field_service_zones), "kits": kits, "beds": beds}
 
-        depots = {node: min(int(data.get("inspection_teams", 0)), int(data.get("spraying_units", 0)))
+        depots = {node: int(data.get("inspection_teams", 0))
                   for node, data in graph.nodes(data=True) if data.get("node_type") == "depot"}
         paths = dict(nx.all_pairs_dijkstra_path_length(graph, weight="travel_time_min"))
-        staffing_limit = min(available_teams, vehicles, sum(depots.values()),
-                             spraying_units if spraying_units is not None else sum(depots.values()))
+        staffing_limit = min(available_teams, vehicles, sum(depots.values()))
         staffing = {}
-        dispatch = [zone for zone in zones if demands[zone]["teams"]]
+        dispatch = sorted((zone for zone in zones if demands[zone]["teams"]),
+                          key=lambda zone: zone not in field_service_zones)
         options = {zone: sorted(
             (depot for depot, limit in depots.items() if limit > 0
              and paths[depot].get(zone, float("inf")) <= response_minutes),
@@ -304,6 +309,21 @@ class DengueResourceAllocator:
             solution = CSPSolver(csp).backtrack_search()
             if solution is not None:
                 staffing = solution
+
+        if spraying_zones is None:
+            spraying_zones = {zone for zone in dispatch if risk_rank.get(risks[zone], 1) >= 3}
+        for zone, demand in demands.items():
+            demand["vehicles"] = demand["teams"]
+            demand["spraying_units"] = int(zone in spraying_zones)
+        depot_sprayers = {depot: int(graph.nodes[depot].get("spraying_units", 0)) for depot in depots}
+        remaining_sprayers = spraying_units if spraying_units is not None else sum(depot_sprayers.values())
+        equipped = set()
+        for zone in zones:
+            depot = staffing.get(zone)
+            if zone in spraying_zones and depot is not None and depot_sprayers[depot] and remaining_sprayers:
+                equipped.add(zone)
+                depot_sprayers[depot] -= 1
+                remaining_sprayers -= 1
 
         # Give every ward its first 15 kits where possible, then allocate remaining stock by priority.
         kits = dict.fromkeys(zones, 0)
@@ -341,22 +361,45 @@ class DengueResourceAllocator:
             destinations = {hospital: count for hospital, count in beds[zone].items() if count}
             assigned = int(depot is not None)
             allocation[zone] = {
-                "teams": assigned, "vehicles": assigned, "spraying_units": assigned,
+                "teams": assigned, "vehicles": assigned, "spraying_units": int(zone in equipped),
                 "kits": kits[zone], "beds": sum(destinations.values()), "hospital_beds": destinations,
                 "field_travel_time_min": round(paths[depot][zone], 1) if depot is not None else None,
                 "field_path": nx.shortest_path(graph, depot, zone, weight="travel_time_min") if depot else [],
             }
             if demands[zone]["teams"] and not assigned:
-                cause = "no depot within the response deadline" if not options[zone] else "team, vehicle, or equipment shortage"
-                conflicts.append(f"{zone}: field dispatch unmet ({cause}).")
+                if not options[zone]:
+                    cause = f"no staffed depot reachable within the {response_minutes}-minute response deadline"
+                else:
+                    limits = [label for count, label in (
+                        (available_teams, "city team limit"), (vehicles, "vehicle limit"),
+                        (sum(depots.values()), "depot staffing limit"),
+                    ) if count == len(staffing)]
+                    cause = " and ".join(limits) + " reached" if limits else "reachable depot staffing was assigned to higher-priority wards"
+                conflicts.append(f"{zone}: field dispatch unmet (1 team and 1 vehicle needed; {cause}).")
+            if zone in spraying_zones and zone not in equipped:
+                cause = ("requires a field dispatch" if not assigned else
+                         "citywide spraying stock was exhausted" if not remaining_sprayers else
+                         "assigned depot had no remaining spraying units")
+                conflicts.append(f"{zone}: spraying unit target unmet (0 of 1 assigned; {cause}).")
             for resource in ("kits", "beds"):
                 minimum = demands[zone][resource]
                 actual = allocation[zone][resource]
                 if actual < minimum:
-                    conflicts.append(f"{zone}: {resource} service target unmet ({actual}/{minimum}).")
+                    if resource == "kits":
+                        cause = "available stock ran out under the coverage and priority rules"
+                    else:
+                        reachable = sum(graph.nodes[hospital]["available_beds"]
+                                        for hospital in hospitals if hospital in hospital_graph[zone])
+                        if reachable == 0:
+                            cause = f"no free beds reachable within {response_minutes} minutes"
+                        else:
+                            capacity = f"{reachable} free beds reachable before reservations"
+                            cause = (f"citywide bed budget exhausted; {capacity}" if beds["bed_budget"]["sink"] == total_beds
+                                     else f"{capacity}; reachable capacity was insufficient after ward reservations")
+                    conflicts.append(f"{zone}: {resource} target unmet ({actual} of {minimum} assigned; {cause}).")
         if conflicts:
-            return AllocationResult("INFEASIBLE_RELAXED", allocation, conflicts, True)
-        return AllocationResult("FEASIBLE", allocation, conflicts, False)
+            return AllocationResult("INFEASIBLE_RELAXED", allocation, conflicts, True, demands)
+        return AllocationResult("FEASIBLE", allocation, conflicts, False, demands)
 
     def save_allocation_results(self, res: AllocationResult, filename: str = "csp_allocation.json") -> Path:
         output_dir = get_outputs_dir() / "tables"

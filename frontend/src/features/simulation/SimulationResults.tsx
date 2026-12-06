@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { useModuleResult } from '@/hooks/useModuleResult'
 import type { CityTopology } from '@/types/dengue'
 import type { SimulationConfig, SimulationRun } from '@/types/simulation'
+import { PlanningStageExplorer } from '@/views/PlanningCpmView'
 import { AgentResults } from './AgentResults'
 import { percent, readable } from './display'
 import { policies } from './presets'
@@ -31,8 +32,6 @@ function SearchResults({ result, config, topology, ward }: {
   topology: CityTopology
   ward: string
 }) {
-  const route = result.ward_routes[ward]
-  const path = !route.error && (route.available_beds ?? 0) > 0 ? route.path : undefined
   const name = (id: string) => config.wards[id] ?? config.hospitals[id] ?? topology.facilities.find((facility) => facility.facility_id === id)?.facility_name ?? id
   const dispatch = result.allocations[ward]
   const cluster = result.risk_clusters.find((group) => group.includes(ward))
@@ -41,41 +40,38 @@ function SearchResults({ result, config, topology, ward }: {
 
   return (
     <div className="space-y-4">
-      <h3 className="text-control font-emphasis font-heading">Hospital route</h3>
-      {path?.length ? (
-        <>
-          <Readings values={[
-            ['Destination', name(route.assigned_hospital ?? path.at(-1) ?? '')],
-            ['Travel time', `${route.travel_time_min} min`],
-            ['Beds available', route.available_beds],
-          ]} />
-          <p className="text-caption text-muted-foreground">{path.map(name).join(' → ')}</p>
-        </>
-      ) : <p className="text-control text-muted-foreground">{route.error ?? 'No route to a hospital with free beds.'}</p>}
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-control font-emphasis font-heading">Resource allocation</h3>
-        <Badge variant={result.csp_is_relaxed ? 'orange' : 'green'}>
-          {result.csp_is_relaxed ? 'Best-effort allocation' : 'Feasible'}
-        </Badge>
-      </div>
+      <h3 className="text-control font-emphasis font-heading">Resource allocation</h3>
       {result.csp_conflicts.length > 0 && (
-        <ul className="list-disc space-y-1 pl-5 text-caption text-muted-foreground">
-          {result.csp_conflicts.map((conflict, index) => <li key={index}>{conflict}</li>)}
-        </ul>
+        <details>
+          <summary className="cursor-pointer text-control">Why targets were missed</summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-caption text-muted-foreground">
+            {result.csp_conflicts.map((conflict, index) => <li key={index}>{conflict.replace(/\bZONE_[A-Z_]+\b/g, name)}</li>)}
+          </ul>
+        </details>
       )}
-      <ResultTable label="Resource allocation" columns={['Ward', 'Teams', 'Kits', 'Beds', 'Vehicles', 'Units']}
+      <p className="text-caption text-muted-foreground">Each cell shows assigned / target. These are preset simulation targets by ward alert. Surge beds are hospital beds reserved for a possible increase in admissions.</p>
+      <ResultTable label="Resource allocation" columns={['Ward', 'Field teams', 'Test kits', 'Surge beds', 'Vehicles', 'Spraying units']}
         rows={Object.entries(result.allocations).map(([id, allocation]) => ({
-          id, cells: [name(id), allocation.teams, allocation.kits, allocation.beds, allocation.vehicles ?? '—', allocation.spraying_units ?? '—'],
+          id, cells: [name(id), ...(['teams', 'kits', 'beds', 'vehicles', 'spraying_units'] as const).map((resource) => {
+            const assigned = allocation[resource] ?? 0
+            const required = result.allocation_requirements[id][resource]
+            return <span key={resource} className="whitespace-nowrap">{assigned} / {required}
+              {required > assigned && <span className="block font-heading text-[var(--chart-red)]">{required - assigned} short</span>}
+            </span>
+          })],
         }))} />
       <details className="border-t border-border pt-2">
-        <summary className="cursor-pointer text-control font-heading">Field dispatch and mobility</summary>
+        <summary className="cursor-pointer text-control font-heading">Field dispatch and mobility for {name(ward)}</summary>
         <dl className="mt-2 space-y-2 text-caption">
           <div><dt className="font-heading">Field route</dt><dd>{dispatch?.field_path?.length
             ? `${dispatch.field_path.map(name).join(' → ')} · ${dispatch.field_travel_time_min} min` : 'No dispatch allocated'}</dd></div>
           <div><dt className="font-heading">Beds reserved</dt><dd>{Object.entries(dispatch?.hospital_beds ?? {}).map(([id, beds]) => `${name(id)} · ${beds}`).join(', ') || 'None'}</dd></div>
           <div><dt className="font-heading">High-risk cluster</dt><dd>{cluster?.map(name).join(', ') || 'None for this ward'}</dd></div>
-          <div><dt className="font-heading">Possible commuter pathways</dt><dd>{(result.commuter_pathways[ward] ?? [])
-            .map((chain) => chain.map(name).join(' → ')).join(' / ') || 'None above the movement threshold'}</dd></div>
+          <div><dt className="font-heading">Possible commuter pathways</dt><dd>
+            {result.commuter_pathways[ward]?.length ? <ol className="list-decimal space-y-1 pl-5">
+              {result.commuter_pathways[ward].map((chain) => <li key={chain.join('/')}>{chain.map(name).join(' → ')}</li>)}
+            </ol> : 'None above the movement threshold'}
+          </dd></div>
           <div><dt className="font-heading">Reported breeding locations</dt><dd>{sites.map(readable).join(', ') || 'No reviewed locations'}</dd></div>
         </dl>
       </details>
@@ -126,7 +122,6 @@ export function SimulationResults({ result, config, topology, ward, module }: {
   ward: string
   module: SimulationModule
 }) {
-  const plan = result.planning_tasks.filter((task) => task.zone === ward).sort((a, b) => a.ES - b.ES)
   const recommendation = result.rl_recommendations[ward]
   const assessment = result.planning_monitor[ward]
   const deferred = result.planning_deferred.filter((action) => action.zone === ward)
@@ -141,15 +136,11 @@ export function SimulationResults({ result, config, topology, ward, module }: {
               ['Parallel stages', result.planning_stages_count],
               ['Critical-path tasks', result.critical_path.length],
             ]} />
-            <ResultTable label="Selected ward schedule" columns={['Action', 'Start day', 'Finish day', 'Slack', 'Critical']}
-              rows={plan.map((task) => ({
-                id: task.task_id,
-                cells: [readable(task.action_type || task.task_id), task.ES, task.EF, `${task.slack} days`, task.is_critical ? 'Yes' : 'No'],
-              }))} />
+            <PlanningStageExplorer stages={result.planning_stages} tasks={result.planning_tasks} topology={topology} />
             {assessment ? <section className="space-y-2" aria-label="Follow-up assessment">
-              <h3 className="text-control font-heading">{assessment.status === 'target_met' ? 'Follow-up target met' : 'Reinspection added to plan'}</h3>
+              <h3 className="text-control font-heading">{assessment.status === 'target_met' ? 'Follow-up target met' : 'Follow-up below target'}</h3>
               <Readings values={[["Baseline index", assessment.baseline], ["Follow-up index", assessment.observed], ["Target index", assessment.target]]} />
-            </section> : <p className="text-caption text-muted-foreground">No follow-up measurement recorded.</p>}
+            </section> : null}
             {deferred.length > 0 && <ResultTable label="Deferred interventions" columns={['Action', 'Reason']}
               rows={deferred.map(({ action, reason }) => ({ id: action, cells: [readable(action), reason] }))} />}
           </div>
@@ -162,8 +153,14 @@ export function SimulationResults({ result, config, topology, ward, module }: {
                 <Readings values={[
                   ['Policy', policies[result.policy]],
                   ['Action', readable(recommendation.action)],
-                  ['Q-value', recommendation.q_value.toFixed(3)],
+                  ['Q-value', recommendation.policy_state === 'untrained_policy' ? 'Unavailable' : recommendation.q_value.toFixed(3)],
                 ]} />
+                {recommendation.policy_state === 'nearest_trained_state' && (
+                  <p className="text-caption text-muted-foreground">This ward state was unseen in training. The recommendation uses the nearest trained state.</p>
+                )}
+                {recommendation.policy_state === 'untrained_policy' && (
+                  <p className="text-caption text-muted-foreground">The policy has no trained states. This is the fallback action.</p>
+                )}
                 <h3 className="text-control font-emphasis font-heading">Ward state bins</h3>
                 <Readings values={OBSERVED_STATE_LABELS.map((label, index) => [label, recommendation.state[index]])} />
                 <p className="text-caption text-muted-foreground">Last completed intervention: {recommendation.recent_intervention ? readable(recommendation.recent_intervention) : 'None recorded'}</p>

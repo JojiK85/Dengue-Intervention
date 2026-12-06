@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Ambulance, ArrowLeft, CircleAlert, Pause, Play, RotateCcw } from 'lucide-react'
 import { dengueApi } from '@/api/client'
 import { SpatialCityMap, type CityMapLayer } from '@/components/SpatialCityMap'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { SelectField } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import type { CityTopology, DailySimulationState, RoutingAction } from '@/types/dengue'
 
@@ -16,28 +15,28 @@ interface CityRouteSimulationProps {
   layer: CityMapLayer
   onLayerChange: (layer: CityMapLayer) => void
   inspector?: ReactNode
-  highlightedZones?: string[]
 }
 
-const BEDS_REQUIRED = 2
-const ROAD_STEP_MS = 1_250
+const REPLAY_MS_PER_MINUTE = 700
 
-function canPlay(route: RoutingAction | null | undefined, topology: CityTopology): route is RoutingAction & { path: string[] } {
+function roadDurations(route: RoutingAction | null, topology: CityTopology): number[] {
   const path = route?.path
-  return Boolean(route?.assigned_hospital && !route.error && (route.available_beds ?? 0) >= BEDS_REQUIRED && path && path.length > 1
-    && path[0] === route.origin_zone && path.at(-1) === route.assigned_hospital
-    && path.slice(1).every((to, index) => {
-      const from = path[index]
-      return topology.road_edges.some((edge) => (edge.source === from && edge.target === to) || (edge.source === to && edge.target === from))
-    }))
+  if (!route?.assigned_hospital || route.error || !path || path.length < 2
+    || path[0] !== route.origin_zone || path.at(-1) !== route.assigned_hospital) return []
+  const times = path.slice(1).map((to, index) => {
+    const from = path[index]
+    return topology.road_edges.find((edge) => (edge.source === from && edge.target === to)
+      || (edge.source === to && edge.target === from))?.travel_time_min ?? 0
+  })
+  return times.every((time) => time > 0) ? times : []
 }
 
-export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, layer, onLayerChange, inspector, highlightedZones }: CityRouteSimulationProps) {
+export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, layer, onLayerChange, inspector }: CityRouteSimulationProps) {
   const initialRoute = state.routing_actions.find((item) => item.origin_zone === origin)
   const [route, setRoute] = useState<RoutingAction | null>(initialRoute ?? null)
   const [originalRoute, setOriginalRoute] = useState<RoutingAction | null>(initialRoute ?? null)
   const [closedHospital, setClosedHospital] = useState<string>()
-  const [progress, setProgress] = useState(0)
+  const [elapsed, setElapsed] = useState(0)
   const playbackStart = useRef(0)
   const [playing, setPlaying] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -49,7 +48,7 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
     setRoute(initialRoute ?? null)
     setOriginalRoute(initialRoute ?? null)
     setClosedHospital(undefined)
-    setProgress(0)
+    setElapsed(0)
     setPlaying(false)
     setLoading(false)
     setError('')
@@ -57,10 +56,17 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
 
   useEffect(() => () => { request.current?.abort() }, [origin])
 
-  const path = canPlay(route, topology) ? route.path : []
-  const legs = Math.max(0, path.length - 1)
-  const atEnd = progress >= legs
-  const step = Math.min(Math.floor(progress), legs)
+  const stops = useMemo(() => {
+    const arrivals = [0]
+    for (const duration of roadDurations(route, topology)) arrivals.push(arrivals[arrivals.length - 1] + duration)
+    return arrivals
+  }, [route, topology])
+  const legs = stops.length - 1
+  const path = legs > 0 ? route?.path ?? [] : []
+  const duration = stops[legs]
+  const atEnd = elapsed >= duration
+  const step = stops.findLastIndex((arrival) => arrival <= elapsed)
+  const progress = atEnd ? legs : step + (elapsed - stops[step]) / (stops[step + 1] - stops[step])
   const isPlaying = playing && !atEnd
   const currentHospital = state.hospitals.find((hospital) => hospital.facility_id === route?.assigned_hospital)
   const divertedFrom = state.hospitals.find((hospital) => hospital.facility_id === closedHospital)
@@ -76,18 +82,16 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
     let frame = 0
     const advance = (timestamp: number) => {
       started ??= timestamp
-      const elapsed = (timestamp - started) / ROAD_STEP_MS
-      const next = Math.min(legs, startAt + (reduced ? Math.floor(elapsed) : elapsed))
-      setProgress(next)
-      if (next < legs) frame = window.requestAnimationFrame(advance)
+      const next = Math.min(duration, startAt + (timestamp - started) / REPLAY_MS_PER_MINUTE)
+      setElapsed(reduced ? stops[stops.findLastIndex((arrival) => arrival <= next)] : next)
+      if (next < duration) frame = window.requestAnimationFrame(advance)
     }
     frame = window.requestAnimationFrame(advance)
     return () => window.cancelAnimationFrame(frame)
-  }, [isPlaying, legs])
+  }, [isPlaying, duration, stops])
 
   async function computeRoute(blocked?: string) {
-    const destination = blocked ?? state.hospitals[0]?.facility_id
-    if (!destination) return
+    if (!state.hospitals.length) return
     setLoading(true)
     setPlaying(false)
     setError('')
@@ -95,24 +99,20 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
     const pending = new AbortController()
     request.current = pending
     try {
-      const result = await dengueApi.compareSearch({
+      const candidate = await dengueApi.hospitalRoute({
         origin,
-        destination,
-        day: state.day,
-        min_beds_required: BEDS_REQUIRED,
         saturated_hospitals: state.hospitals
-          .filter((hospital) => hospital.available_beds < BEDS_REQUIRED || hospital.facility_id === blocked)
+          .filter((hospital) => hospital.available_beds === 0 || hospital.facility_id === blocked)
           .map((hospital) => hospital.facility_id),
       }, pending.signal)
       if (pending.signal.aborted) return
-      const candidate = result.best_hospital_diversion
       setRoute(candidate)
       if (!blocked) setOriginalRoute(candidate)
       setClosedHospital(blocked)
       onLayerChange('infra')
       playbackStart.current = 0
-      setProgress(0)
-      setPlaying(canPlay(candidate, topology))
+      setElapsed(0)
+      setPlaying(roadDurations(candidate, topology).length > 0)
     } catch {
       if (!pending.signal.aborted) setError('The routing service could not complete this request. Try again.')
     } finally {
@@ -120,16 +120,16 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
     }
   }
 
-  function seek(position: number) {
+  function seek(minutes: number) {
     setPlaying(false)
     onLayerChange('infra')
-    setProgress(position)
+    setElapsed(minutes)
   }
 
   function togglePlayback() {
     onLayerChange('infra')
-    if (atEnd) setProgress(0)
-    playbackStart.current = atEnd ? 0 : progress
+    if (atEnd) setElapsed(0)
+    playbackStart.current = atEnd ? 0 : elapsed
     setPlaying(!isPlaying)
   }
 
@@ -146,8 +146,8 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
         <section className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-gutter">
             <div>
-              <h2 id="city-map-heading" className="text-panel-title font-emphasis font-heading">Municipal ward &amp; facility map</h2>
-              <p className="text-caption text-muted-foreground">Day {state.day} · Schematic road network</p>
+              <h2 id="city-map-heading" className="text-panel-title font-emphasis font-heading">Ward map</h2>
+              <p className="text-caption text-muted-foreground">Day {state.day} · Synthetic city schematic</p>
             </div>
             <div role="group" aria-label="Map layers" className="flex rounded-control bg-muted p-1">
               <Button size="sm" variant={layer === 'infra' ? 'outline' : 'ghost'} aria-pressed={layer === 'infra'} onClick={() => onLayerChange('infra')}>Roads</Button>
@@ -169,12 +169,17 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
             previousPath={closedHospital ? originalRoute?.path : undefined}
             vehicleProgress={legs > 0 ? progress : undefined}
             layerMode={layer}
-            highlightedZones={highlightedZones}
           />
           <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-border px-4 py-2.5 text-caption text-muted-foreground sm:px-gutter">
-            <span className="inline-flex items-center gap-1.5"><span className={cn('w-4 border-t-2 border-[var(--chart-blue)]', layer === 'mobility' && 'border-dashed')} />{layer === 'infra' ? 'Ambulance route' : 'Commuter flow'}</span>
-            {closedHospital && layer === 'infra' && <span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-[var(--chart-neutral)]" />Original route</span>}
-            <span>Ward percentages show the probability of high risk</span>
+            {layer === 'infra' ? (
+              <>
+                {legs > 0 && <span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2 border-[var(--chart-blue)]" />Ambulance route</span>}
+                {closedHospital && originalRoute?.path && <span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-[var(--chart-neutral)]" />Original route</span>}
+                <span>Ward percentages show the estimated probability of high dengue risk.</span>
+              </>
+            ) : (
+              <span>Arrows start at {name(origin)}. Thicker arrows show a larger share of modeled trips between wards.</span>
+            )}
           </div>
         </section>
 
@@ -184,7 +189,7 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
         </section>
       </div>
 
-      {legs > 0 && (
+      {legs > 0 && layer === 'infra' && (
         <section aria-label="Route replay" className="space-y-3 border-t border-border bg-card px-4 py-4 sm:px-gutter">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-control font-emphasis font-heading">{closedHospital ? 'Diversion replay' : 'Route replay'}</h2>
@@ -196,8 +201,8 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
               </Button>
             </div>
           </div>
-          <input type="range" min={0} max={legs} step={0.01} value={progress} disabled={loading}
-            aria-label="Route progress" aria-valuetext={`Stop ${step + 1} of ${path.length}, ${name(path[step])}`}
+          <input type="range" min={0} max={duration} step="any" value={elapsed} disabled={loading}
+            aria-label="Route progress" aria-valuetext={`${elapsed.toFixed(1)} min, stop ${step + 1} of ${path.length}, ${name(path[step])}`}
             className="block h-5 w-full cursor-pointer accent-[var(--chart-blue)]"
             onChange={(event) => seek(Number(event.target.value))} />
           <ol className="flex flex-wrap gap-x-4 gap-y-1">
@@ -205,7 +210,7 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
               <li key={`${id}-${index}`}>
                 <button type="button" aria-current={index === step ? 'step' : undefined} disabled={loading}
                   className={cn('flex min-h-9 cursor-pointer items-center gap-1.5 text-left text-caption', index === step ? 'font-heading text-[var(--chart-blue)]' : 'text-muted-foreground hover:text-foreground')}
-                  onClick={() => seek(index)}>
+                  onClick={() => seek(stops[index])}>
                   <span className={cn('size-2 shrink-0 rounded-full border border-current', index <= step && 'bg-current')} />
                   {name(id)}
                 </button>
@@ -221,10 +226,7 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
     return (
         <div className="flex min-w-0 flex-col gap-3">
           <h2 className="flex items-center gap-2 text-panel-title font-emphasis font-heading"><Ambulance aria-hidden="true" className="size-5 shrink-0 text-[var(--chart-blue)]" /> Ambulance routing</h2>
-          <SelectField label="Origin ward" value={origin} onChange={(event) => onSelectOrigin(event.target.value)}>
-            {topology.zones.map((zone) => <option key={zone.zone_id} value={zone.zone_id}>{zone.zone_name}</option>)}
-          </SelectField>
-
+          <p className="text-caption text-muted-foreground">From {name(origin)}</p>
           <div aria-live="polite" className="space-y-3">
             {divertedFrom && (
               <p className="flex items-start gap-2 rounded-control border border-[var(--chart-red)] px-3 py-2 text-caption">
@@ -243,7 +245,7 @@ export function CityRouteSimulation({ topology, state, origin, onSelectOrigin, l
               </dl>
             ) : (
               <p className="text-control text-muted-foreground">{route || closedHospital
-                ? 'No playable route to a hospital with two available beds.'
+                ? route?.error ?? 'No playable route to an eligible hospital.'
                 : 'Find an ambulance route for the selected ward.'}</p>
             )}
             {error && <p role="alert" className="text-caption text-[var(--chart-red)]">{error}</p>}

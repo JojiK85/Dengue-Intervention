@@ -1,14 +1,11 @@
-import { SelectField } from '@/components/ui/select'
 import { useCallback, useState } from 'react'
-import { CalendarClock, CloudLightning, RefreshCw } from 'lucide-react'
 import { dengueApi } from '@/api/client'
-import { SpatialCityMap } from '@/components/SpatialCityMap'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { SelectField } from '@/components/ui/select'
+import { readable } from '@/features/simulation/display'
+import { ResultTable } from '@/features/simulation/ResultTable'
 import { useModuleResult } from '@/hooks/useModuleResult'
-import type { CityTopology, PlanningReplanResponse } from '@/types/dengue'
-import { cn } from '@/lib/utils'
+import type { CityTopology, CpmTask, PlanningStage, ReplanTrace } from '@/types/dengue'
 
 interface PlanningCpmViewProps {
   topology: CityTopology
@@ -16,315 +13,179 @@ interface PlanningCpmViewProps {
   initialWeather: 'Clear' | 'Rain'
 }
 
-const DISRUPTIONS = [
-  { value: '', label: 'None (Nominal Plan)' },
-  { value: 'heavy_rainfall', label: 'Heavy Monsoon Rainfall (85mm washout)' },
-  { value: 'surge', label: 'Sudden Clinical Case Surge' },
-  { value: 'team_unavailable', label: 'Field Team Vehicle Breakdown' },
-  { value: 'weak_efficacy', label: 'Follow-up Breteau > 20 (Weak Efficacy)' },
+const disruptions = [
+  ['heavy_rainfall', 'Heavy rainfall'],
+  ['surge', 'Sudden rise in case reports'],
+  ['team_unavailable', 'Field team unavailable'],
+  ['weak_efficacy', 'Follow-up target missed'],
 ]
 
-export function PlanningCpmView({ topology, ward, initialWeather }: PlanningCpmViewProps) {
-  const [selectedZones, setSelectedZones] = useState<string[]>([ward])
-  const [weather, setWeather] = useState<'Clear' | 'Rain'>(initialWeather)
-  const [disruptionType, setDisruptionType] = useState('')
-  const [stage, setStage] = useState<{ plan: PlanningReplanResponse; index: number }>()
-  const requestPlan = useCallback((signal: AbortSignal) => dengueApi.runPlanningReplan({
-    target_zones: selectedZones,
-    weather,
-    disruption_type: disruptionType || null,
-    disruption_stage_id: 1,
-    disruption_zone: selectedZones[0] ?? ward,
-  }, signal), [selectedZones, weather, disruptionType, ward])
-  const plan = useModuleResult(requestPlan)
-  const { data, loading } = plan
-  const stageIndex = stage && stage.plan === data ? stage.index : 0
+export function PlanningStageExplorer({ stages, tasks, topology, trace }: {
+  stages: PlanningStage[]
+  tasks: CpmTask[]
+  topology: CityTopology
+  trace?: ReplanTrace | null
+}) {
+  const [selectedStage, setSelectedStage] = useState<number>()
+  const choices = trace
+    ? trace.final_execution_trace.map(({ stage_id, executed_actions, deferred_actions }) => ({
+      id: stage_id, actions: executed_actions, deferred: deferred_actions ?? [],
+    }))
+    : stages.map(({ stage_id, actions }) => ({ id: stage_id, actions, deferred: [] }))
+  const stage = choices.find(({ id }) => id === selectedStage) ?? choices[0]
+  if (!stage) return <p className="text-control text-muted-foreground">No stages are available for this plan.</p>
 
-  const toggleZone = (zid: string) => {
-    setSelectedZones((prev) => {
-      if (prev.includes(zid)) {
-        return prev.length > 1 ? prev.filter((z) => z !== zid) : prev
-      }
-      return [...prev, zid]
-    })
-  }
-
-  const stages = data?.replan_trace?.final_execution_trace.map((stage) => ({
-    id: stage.stage_id,
-    actions: stage.executed_actions,
-  })) ?? data?.initial_stages.map((stage) => ({ id: stage.stage_id, actions: stage.actions })) ?? []
-  const activeStage = stages[stageIndex]
-  const affectedWards = activeStage ? [...new Set(activeStage.actions.map((action) => action.zone))] : []
-  const disruptions = data?.replan_trace?.replanning_events ?? []
-
-  const maxDuration = Math.max(1, data?.project_duration_days ?? 5)
+  const wardName = (id: string) => topology.zones.find(({ zone_id }) => zone_id === id)?.zone_name ?? id
+  const actionName = (name: string, zone: string) => readable(name.endsWith('_' + zone) ? name.slice(0, -zone.length - 1) : name)
+  const rows = [...stage.actions, ...stage.deferred]
+  const totals = stage.actions.reduce((total, action) => ({
+    teams: total.teams + action.required_teams,
+    kits: total.kits + action.required_kits,
+    beds: total.beds + action.required_beds,
+    cost: total.cost + action.cost_inr,
+  }), { teams: 0, kits: 0, beds: 0, cost: 0 })
 
   return (
-    <div className="space-y-5 animate-panel-enter">
-      {/* Configuration Card */}
-      <Card>
-        <CardHeader className="border-b border-border">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle className="text-base">
-                Module 2 — Classical STRIPS Planning, CPM &amp; Online Replanning
-              </CardTitle>
-              <CardDescription>
-                Partition causal actions into concurrent stages (max 4 teams), compute critical path slack, and inject live disruptions
-              </CardDescription>
-            </div>
-            <Button size="sm" onClick={plan.retry} disabled={loading}>
-              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-              Recompute Schedule
+    <section className="space-y-3" aria-label={trace ? 'Replanned intervention stages' : 'Intervention stages'}>
+      <ol className="flex flex-wrap gap-2" aria-label="Intervention stages">
+        {choices.map(({ id }) => (
+          <li key={id}>
+            <Button size="sm" variant={stage.id === id ? 'secondary' : 'outline'}
+              aria-current={stage.id === id ? 'step' : undefined} onClick={() => setSelectedStage(id)}>
+              Stage {id}
             </Button>
-          </div>
-        </CardHeader>
+          </li>
+        ))}
+      </ol>
+      <div aria-live="polite" className="space-y-2">
+        <h3 className="text-control font-heading">Stage {stage.id} {trace ? 'simulation' : 'actions'}</h3>
+        <p className="text-caption text-muted-foreground">
+          {stage.actions.length} {stage.actions.length === 1 ? 'action' : 'actions'} · {totals.teams} teams · {totals.kits} kits · {totals.beds} beds · ₹{totals.cost.toLocaleString()}
+        </p>
+        {stage.deferred.length > 0 && (
+          <p className="text-caption">Deferred for unmet prerequisites: {stage.deferred.map(({ name, zone }) =>
+            actionName(name, zone) + ' in ' + wardName(zone)).join(', ')}.</p>
+        )}
+        <ResultTable label={'Stage ' + stage.id + ' action list'} columns={['Action', 'Ward', 'Timing']}
+          rows={rows.map((action) => {
+            const task = trace ? undefined : tasks.find(({ task_id }) => task_id.endsWith('_' + action.name))
+            return {
+              id: action.name,
+              cells: [actionName(action.name, action.zone), wardName(action.zone), 'status' in action && action.status === 'DEFERRED'
+                ? 'Deferred'
+                : task ? 'Day ' + task.ES + ' to ' + task.EF : action.duration_days + (action.duration_days === 1 ? ' day' : ' days')],
+            }
+          })} />
+      </div>
+    </section>
+  )
+}
 
-        <CardContent className="grid grid-cols-1 gap-4 pt-4 lg:grid-cols-12">
-          <div className="space-y-2 lg:col-span-5">
-            <div className="text-xs font-medium text-muted-foreground">Target Outbreak Wards</div>
-            <div className="flex flex-wrap gap-1.5">
-              {topology.zones.map((z) => {
-                const active = selectedZones.includes(z.zone_id)
-                return (
-                  <button
-                    key={z.zone_id}
-                    type="button"
-                    onClick={() => toggleZone(z.zone_id)}
-                    className={cn(
-                      'rounded-md border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer',
-                      active
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-border bg-card text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {z.zone_id.replace('ZONE_', '')}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+export function PlanningCpmView({ topology, ward, initialWeather }: PlanningCpmViewProps) {
+  const [selectedZones, setSelectedZones] = useState([ward])
+  const [weather, setWeather] = useState<'Clear' | 'Rain'>(initialWeather)
+  const [disruptionType, setDisruptionType] = useState(disruptions[0][0])
+  const [disruptionStage, setDisruptionStage] = useState<number>()
+  const [disruptionZone, setDisruptionZone] = useState(ward)
+  const [applied, setApplied] = useState<Parameters<typeof dengueApi.runPlanningReplan>[0]>()
 
-          <div className="space-y-2 lg:col-span-3">
-            <div className="text-xs font-medium text-muted-foreground">Initial Weather Precondition</div>
-            <div className="flex gap-2">
-              {(['Clear', 'Rain'] as const).map((w) => (
-                <button
-                  key={w}
-                  type="button"
-                  onClick={() => setWeather(w)}
-                  className={cn(
-                    'flex-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer',
-                    weather === w
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-card text-muted-foreground',
-                  )}
-                >
-                  {w} {w === 'Rain' ? '(Blocks Fogging)' : ''}
-                </button>
-              ))}
-            </div>
-          </div>
+  const baseline = useModuleResult(useCallback((signal: AbortSignal) => dengueApi.runPlanningReplan({
+    target_zones: selectedZones, weather,
+  }, signal), [selectedZones, weather]))
+  const preview = useModuleResult(useCallback((signal: AbortSignal) => applied
+    ? dengueApi.runPlanningReplan(applied, signal) : Promise.resolve(null), [applied]))
+  const initial = baseline.data
+  const targetWard = selectedZones.includes(disruptionZone) ? disruptionZone : selectedZones[0]
+  const eventStage = initial?.initial_stages.find(({ stage_id }) => stage_id === disruptionStage) ?? initial?.initial_stages[0]
+  const trace = preview.data?.replan_trace
 
-          <div className="space-y-2 lg:col-span-4">
-            <SelectField
-              label="Field Disruption"
-              value={disruptionType}
-              onChange={(e) => setDisruptionType(e.target.value)}
-            >
-              {DISRUPTIONS.map((d) => (
-                <option key={d.value} value={d.value}>
-                  {d.label}
-                </option>
-              ))}
-            </SelectField>
-          </div>
-        </CardContent>
-      </Card>
+  function changeTargets(id: string) {
+    if (selectedZones.length === 1 && selectedZones.includes(id)) return
+    setSelectedZones((current) => current.includes(id) ? current.filter((zone) => zone !== id) : [...current, id])
+    setApplied(undefined)
+  }
 
-      {/* Interactive CPM Gantt Chart */}
-      {plan.failed && <p role="alert" className="text-control text-[var(--chart-red)]">Planning failed. Select Recompute Schedule to retry.</p>}
-
-      {data && activeStage && (
-        <Card className="overflow-hidden">
-          <CardHeader>
-            <CardTitle>Intervention stages by ward</CardTitle>
-            <CardDescription>{data?.replan_trace ? 'Replanned execution' : 'Initial schedule'} · Select a stage to show its wards.</CardDescription>
-          </CardHeader>
-          <SpatialCityMap topology={topology} highlightedZones={affectedWards} />
-          <CardContent className="space-y-3 border-t border-border pt-4">
-            <ol aria-label="Intervention stages" className="flex flex-wrap items-center gap-2">
-              {stages.map((stage, index) => {
-                const hasDisruption = disruptions.some((event) => event.stage_id === stage.id)
-                return (
-                  <li key={stage.id + '-' + index} className="flex items-center gap-2">
-                    {index > 0 && <span aria-hidden="true" className="w-3 border-t border-border" />}
-                    <Button
-                      size="sm"
-                      variant={index === stageIndex ? 'secondary' : 'outline'}
-                      aria-current={index === stageIndex ? 'step' : undefined}
-                      onClick={() => setStage({ plan: data, index })}
-                    >
-                      Stage {stage.id}{hasDisruption ? ' · Replanned' : ''}
-                    </Button>
-                  </li>
-                )
-              })}
-            </ol>
-            <p className="text-caption text-muted-foreground">
-              {affectedWards.length
-                ? affectedWards.map((id) => topology.zones.find((zone) => zone.zone_id === id)?.zone_name ?? id).join(' · ')
-                : 'No ward assigned for this stage'}
-            </p>
-            {disruptions.filter((event) => event.stage_id === activeStage.id).map((event) => (
-              <p key={event.event_type + event.target_zone} className="text-control font-heading">{event.remedial_action}</p>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
-      {data && (
-        <Card>
-          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <CalendarClock className="h-4 w-4 text-accent-foreground" />
-                Critical Path Method (CPM) Activity-On-Node Gantt
-              </CardTitle>
-              <CardDescription>
-                Makespan: <strong>{data.project_duration_days} days</strong> ·{' '}
-                {data.critical_path.length} Critical Tasks (Slack = 0)
-              </CardDescription>
-            </div>
-            <div className="flex items-center gap-3 text-[11px]">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-xs bg-rose-600" /> Critical (Slack = 0)
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-xs bg-sky-600" /> Non-Critical (Slack &gt; 0)
-              </span>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-2.5 pt-4">
-            {data.cpm_tasks.map((task) => {
-              const leftPct = (task.ES / maxDuration) * 100
-              const widthPct = Math.max(8, (task.duration / maxDuration) * 100)
-              return (
-                <div key={task.task_id} className="grid grid-cols-12 items-center gap-3 text-xs">
-                  <div className="col-span-4 truncate text-[11px]" title={task.task_id}>
-                    {task.task_id}
-                  </div>
-                  <div className="col-span-6 relative h-6 rounded-md bg-muted/50 border border-border/60">
-                    <div
-                      style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                      className={cn(
-                        'absolute top-0.5 bottom-0.5 flex items-center justify-center rounded text-[10px] tabular-nums font-semibold text-white transition-all duration-300',
-                        task.is_critical ? 'bg-rose-600' : 'bg-sky-600',
-                      )}
-                    >
-                      {task.ES}→{task.EF}d
-                    </div>
-                  </div>
-                  <div className="col-span-2 text-right text-[11px] tabular-nums">
-                    {task.is_critical ? (
-                      <Badge variant="red">CRIT</Badge>
-                    ) : (
-                      <span className="text-muted-foreground">+{task.slack}d slack</span>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Parallel Stages vs Online Replan Trace */}
-      {data && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle>Concurrent Execution Stages (Initial Plan)</CardTitle>
-              <CardDescription>
-                Mutex-free parallel packing under 4-team municipal workforce ceiling
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              {data.initial_stages.map((stage) => (
-                <div key={stage.stage_id} className="rounded-lg border border-border p-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold">Stage {stage.stage_id}</span>
-                    <span className="text-[11px] text-muted-foreground">
-                      {stage.total_teams_required} teams · {stage.total_kits_required} kits · ₹
-                      {stage.total_cost_inr.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {stage.actions.map((act) => (
-                      <Badge key={act.name} variant="secondary" className="text-[10px]">
-                        {act.name}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <CloudLightning className="h-4 w-4 text-orange-600" />
-                Online Execution Monitor &amp; Replanning Trace
-              </CardTitle>
-              <CardDescription>
-                Dynamic schedule repair when field shocks invalidate preconditions
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {data.replan_trace ? (
-                <>
-                  {data.replan_trace.replanning_events.map((ev, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-lg border border-orange-200 bg-orange-50/70 p-3 text-xs dark:border-orange-900/60 dark:bg-orange-950/40"
-                    >
-                      <div className="font-semibold text-orange-900 dark:text-orange-200">
-                        Disruption at Stage {ev.stage_id}: {ev.event_type} ({ev.target_zone})
-                      </div>
-                      <p className="mt-1 text-[11px] text-muted-foreground">{ev.reason}</p>
-                      <p className="mt-1 font-medium text-foreground">
-                        Remedy: {ev.remedial_action}
-                      </p>
-                    </div>
-                  ))}
-                  <div className="space-y-2">
-                    <div className="text-xs font-semibold">Repaired Execution Stages</div>
-                    {data.replan_trace.final_execution_trace.map((st) => (
-                      <div
-                        key={st.stage_id}
-                        className="rounded-lg border border-border bg-muted/30 p-2.5 text-xs"
-                      >
-                        <div className="font-semibold">Executed Stage {st.stage_id}</div>
-                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                          {st.executed_actions.map((a, idx) => (
-                            <Badge key={`${a.name}-${idx}`} variant="green" className="text-[10px]">
-                              ✓ {a.name}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div className="rounded-lg border border-border bg-muted/30 p-4 text-xs text-muted-foreground">
-                  No disruption selected. Choose a field shock above to observe dynamic STRIPS plan repair.
-                </div>
-              )}
-            </CardContent>
-          </Card>
+  return (
+    <div className="space-y-4">
+      <p className="text-caption text-muted-foreground">Build a separate planning example, then apply a disruption to see how its stages change.</p>
+      <fieldset className="space-y-2">
+        <legend className="text-caption font-heading">Target wards</legend>
+        <div className="flex flex-wrap gap-2">
+          {topology.zones.map(({ zone_id, zone_name }) => (
+            <Button key={zone_id} size="sm" variant={selectedZones.includes(zone_id) ? 'secondary' : 'outline'}
+              aria-pressed={selectedZones.includes(zone_id)}
+              onClick={() => changeTargets(zone_id)}>{zone_name}</Button>
+          ))}
         </div>
+      </fieldset>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <SelectField label="Starting weather" value={weather} onChange={(event) => {
+          setWeather(event.target.value === 'Rain' ? 'Rain' : 'Clear')
+          setApplied(undefined)
+        }}>
+          <option>Clear</option>
+          <option>Rain</option>
+        </SelectField>
+        <SelectField label="Disruption" value={disruptionType} onChange={(event) => setDisruptionType(event.target.value)}>
+          {disruptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </SelectField>
+        <SelectField label="Affected ward" value={targetWard} onChange={(event) => setDisruptionZone(event.target.value)}>
+          {topology.zones.filter(({ zone_id }) => selectedZones.includes(zone_id)).map(({ zone_id, zone_name }) => (
+            <option key={zone_id} value={zone_id}>{zone_name}</option>
+          ))}
+        </SelectField>
+        <SelectField label="Apply at stage" value={eventStage?.stage_id ?? ''} disabled={!eventStage}
+          onChange={(event) => setDisruptionStage(Number(event.target.value))}>
+          {!eventStage && <option value="">No stages available</option>}
+          {initial?.initial_stages.map(({ stage_id }) => <option key={stage_id} value={stage_id}>Stage {stage_id}</option>)}
+        </SelectField>
+      </div>
+      {baseline.loading && <p role="status" className="text-caption">Calculating the initial schedule…</p>}
+      {baseline.failed && <div role="alert" className="space-y-2">
+        <p>The initial schedule could not be loaded.</p>
+        <Button size="sm" variant="outline" onClick={baseline.retry}>Retry schedule</Button>
+      </div>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={!eventStage || Boolean(applied && preview.loading)} onClick={() => {
+          if (eventStage) setApplied({
+            target_zones: selectedZones, weather, disruption_type: disruptionType,
+            disruption_stage_id: eventStage.stage_id, disruption_zone: targetWard,
+          })
+        }}>{applied && preview.loading ? 'Testing disruption…' : 'Test disruption'}</Button>
+        {applied && <Button size="sm" variant="outline" onClick={() => setApplied(undefined)}>Show initial schedule</Button>}
+      </div>
+      {preview.failed && <p role="alert" className="text-control">The disruption preview could not be loaded. Try testing it again.</p>}
+      {initial && (
+        <>
+          <h3 className="text-control font-heading">{trace ? 'After the disruption' : 'Initial schedule'}</h3>
+          {trace?.replanning_events.map((event) => (
+            <p key={event.stage_id} className="text-caption">Stage {event.stage_id}. {event.remedial_action}</p>
+          ))}
+          <PlanningStageExplorer key={trace ? 'replanned' : 'initial'} stages={initial.initial_stages} tasks={initial.cpm_tasks}
+            topology={topology} trace={trace} />
+          <details className="border-t border-border pt-3">
+            <summary className="cursor-pointer text-control font-heading">Initial critical path</summary>
+            <p className="mt-2 text-caption text-muted-foreground">
+              {initial.project_duration_days} days · {initial.critical_path.length} critical tasks
+            </p>
+            <div className="mt-2 space-y-2">
+              {initial.cpm_tasks.map((task) => (
+                <div key={task.task_id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 text-caption">
+                  <span>{readable(task.action_type)} · {topology.zones.find(({ zone_id }) => zone_id === task.zone)?.zone_name ?? task.zone}</span>
+                  <div className="relative h-2 rounded bg-muted" aria-hidden="true">
+                    <div className={'absolute h-full rounded ' + (task.is_critical ? 'bg-rose-600' : 'bg-sky-600')}
+                      style={{ left: task.ES / Math.max(1, initial.project_duration_days) * 100 + '%',
+                        width: task.duration / Math.max(1, initial.project_duration_days) * 100 + '%' }} />
+                  </div>
+                  <span className="text-right tabular-nums">
+                    Day {task.ES} to {task.EF}
+                    <span className="block text-muted-foreground">{task.is_critical ? 'Critical' : task.slack + ' days slack'}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </details>
+        </>
       )}
     </div>
   )

@@ -19,12 +19,15 @@ def _kpi_card(col: Any, label: str, value: str) -> None:
     )
 
 
-def render_overview_page(coordinator: Any, daily_result: Dict[str, Any], root_dir: Path) -> None:
+def render_overview_page(
+    coordinator: Any, daily_result: Dict[str, Any], root_dir: Path, weather_override: Dict[str, float],
+    resource_override: Dict[str, int],
+) -> None:
     summary = daily_result["city_summary"]
     c1, c2, c3, c4 = st.columns(4)
     _kpi_card(c1, "Confirmed Cases (City)", str(int(summary.get("total_confirmed_cases", 0))))
     _kpi_card(c2, "Est. True Cases (M-SDT)", str(int(summary.get("total_estimated_true_cases", 0))))
-    _kpi_card(c3, "High-Alert Wards", str(int(summary.get("red_alert_zones", 0))))
+    _kpi_card(c3, "High-Alert Wards", str(len(summary["high_risk_zones"])))
     _kpi_card(c4, "CSP Resource Status", str(daily_result.get("csp_status", "UNKNOWN")))
 
     st.markdown("---")
@@ -46,40 +49,23 @@ def render_overview_page(coordinator: Any, daily_result: Dict[str, Any], root_di
         )
 
         if st.button("Run 5-Module AI Pipeline on My Inputs", type="primary"):
+            result = coordinator.run_day(
+                daily_result["day"],
+                weather_override=weather_override,
+                resource_override=resource_override,
+                ward_overrides={target_ward: {
+                    "confirmed_cases": custom_cases, "breteau_index": custom_bi,
+                    "rainfall_mm": custom_rain, "bed_occupancy_pct": custom_beds_occ,
+                }},
+                raw_reports=[custom_report] if custom_report.strip() else None,
+                save_artifacts=False,
+            )
             snap = coordinator.city_state.zone_snapshots[target_ward]
-            snap.confirmed_cases = float(custom_cases)
-            snap.breteau_index = float(custom_bi)
-            snap.rainfall_mm = float(custom_rain)
-            snap.beds_occupied = int(round(snap.beds_capacity * (custom_beds_occ / 100.0)))
-
-            est = coordinator.risk_estimator.estimate_zone_risk(
-                target_ward,
-                {
-                    "rainfall_mm": float(custom_rain),
-                    "temperature_c": snap.temp_c,
-                    "humidity_pct": snap.humidity_pct,
-                    "breteau_index": float(custom_bi),
-                    "daily_reported_cases": float(custom_cases),
-                    "citizen_fever_calls": 18 if "fever" in custom_report.lower() else 4,
-                },
-            )
-            snap.risk_score = float(est.get("posterior_high_risk", est.get("risk_score", snap.risk_score)))
-            snap.confidence_score = float(est.get("confidence_score", snap.confidence_score))
-            snap.alert_level = str(est.get("alert_level", snap.alert_level))
-
-            rl_state = coordinator._snapshot_to_rl_state(snap)
-            rl_action, rl_q = coordinator.rl_agent.recommend_ward_action(rl_state)
-            route = coordinator.search_evaluator.route_patient_to_best_hospital(target_ward, min_beds_required=1)
-            ma_plan = coordinator.multi_agent_coordinator.coordinate_day(
-                city_state=coordinator.city_state,
-                day=daily_result["day"],
-                csp_kits={target_ward: int(snap.kits_remaining)},
-                critical_path=daily_result.get("critical_path", []),
-                rl_recommendations={target_ward: {"action": rl_action, "q_value": rl_q}},
-                raw_reports=[custom_report],
-            )
-            dec = ma_plan.ward_decisions[target_ward]
-            adv = ma_plan.advisories[target_ward]
+            policy = result["rl_recommendations"][target_ward]
+            rl_action, rl_q = policy["action"], policy["q_value"]
+            route = result["ward_routes"][target_ward]
+            dec = result["ward_decisions"][target_ward]
+            adv = result["advisories"][target_ward]
 
             r1, r2, r3, r4 = st.columns(4)
             r1.metric("Module 3: Posterior Risk", f"{snap.risk_score:.3f}", f"Alert: {snap.alert_level}")

@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from src.city_state import CityState
+from src.city_state import REFERRAL_BEDS_REQUIRED, CityState
 from src.coordinator import AdaptiveDengueCoordinator
 from src.module1_search import SearchEvaluator
 
@@ -48,14 +48,16 @@ class SimulationRequest(BaseModel):
 
 
 def scenario_presets(city: CityState) -> dict[str, dict]:
-    referral = SearchEvaluator(city).route_patient_to_best_hospital("ZONE_CENTRAL", min_beds_required=2)
-    eligible = referral.get("available_beds", 0) >= 2
+    referral = SearchEvaluator(city).route_patient_to_best_hospital(
+        "ZONE_CENTRAL", min_beds_required=REFERRAL_BEDS_REQUIRED,
+    )
+    eligible = referral.get("available_beds", 0) >= REFERRAL_BEDS_REQUIRED
     return {
         "Daily baseline": {},
         "Sudden case surge": {"day": 1, "ward": "ZONE_NORTH", "observations": {"confirmed_cases": 65}},
         "Possible under-reporting": {
             "day": 2, "ward": "ZONE_SOUTH",
-            "observations": {"confirmed_cases": 2, "breteau_index": 34, "rainfall_mm": 55},
+            "observations": {"confirmed_cases": 2, "breteau_index": 45, "rainfall_mm": 55},
         },
         "Mosquito-density spike": {"day": 3, "ward": "ZONE_EAST", "observations": {"breteau_index": 48}},
         "Heavy rainfall": {
@@ -96,7 +98,7 @@ def run_scenario(request: SimulationRequest, coordinator: AdaptiveDengueCoordina
         resource_override={name: getattr(request, name) for name in
                            ("kits", "teams", "beds", "vehicles", "spraying_units", "response_minutes")},
         raw_reports=[request.report.strip()] if request.report.strip() else None,
-        ward_overrides={request.ward: request.observations.model_dump(exclude_none=True)},
+        ward_overrides={request.ward: request.observations.model_dump(exclude_unset=True, exclude_none=True)},
         recent_interventions={request.ward: request.recent_intervention} if request.recent_intervention else None,
         use_gemini=request.use_gemini,
         save_artifacts=False,

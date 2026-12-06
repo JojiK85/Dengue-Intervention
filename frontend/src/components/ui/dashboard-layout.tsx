@@ -25,8 +25,8 @@ export function DashboardNav<Id extends string>({
   label?: string
 }) {
   return (
-    <nav aria-label={label} className="border-t border-border pt-2">
-      <ul className="grid grid-cols-2 gap-1.5">
+    <nav aria-label={label} className="border-y border-border py-2">
+      <ul className="grid grid-cols-2 gap-1.5 min-[440px]:grid-cols-3 lg:grid-cols-6">
         {items.map(({ id, label, icon: Icon }) => (
           <li key={id}>
             <button

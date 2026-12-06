@@ -3,7 +3,7 @@
 from collections import defaultdict
 import json
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Collection, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
@@ -33,9 +33,12 @@ class TabularRLAgent:
         self.epsilon_decay = epsilon_decay
         self.rng = np.random.default_rng(seed)
         self.q_table: Dict[StateTuple, np.ndarray] = defaultdict(lambda: np.zeros(len(ACTIONS), dtype=float))
+        self.updated_actions: Dict[StateTuple, set[int]] = defaultdict(set)
 
     def select_action(self, state: StateTuple, explore: bool = True) -> int:
-        if explore and self.rng.random() < self.epsilon:
+        if not explore:
+            return ACTIONS.index(self.recommendation(state)[0])
+        if self.rng.random() < self.epsilon:
             return int(self.rng.integers(0, len(ACTIONS)))
         q_vals = self.q_table[state]
         max_q = np.max(q_vals)
@@ -64,14 +67,39 @@ class TabularRLAgent:
                 next_action = self.select_action(next_state, explore=True)
             target = reward + self.gamma * float(self.q_table[next_state][next_action])
         self.q_table[state][action] = current_q + self.alpha * (target - current_q)
+        self.updated_actions[state].add(action)
 
     def decay_epsilon(self) -> None:
         self.epsilon = max(self.epsilon_min, self.epsilon * self.epsilon_decay)
 
     def recommend_ward_action(self, state: StateTuple) -> Tuple[str, float]:
-        q_vals = self.q_table[state]
-        best_idx = int(np.argmax(q_vals))
-        return ACTIONS[best_idx], float(q_vals[best_idx])
+        action, value, _ = self.recommendation(state)
+        return action, value
+
+    def recommendation(
+        self, state: StateTuple, allowed_actions: Optional[Collection[str]] = None,
+    ) -> Tuple[str, float, str]:
+        allowed = {idx for idx, name in enumerate(ACTIONS) if allowed_actions is None or name in allowed_actions}
+        candidates = {}
+        for known_state, values in self.q_table.items():
+            learned = allowed & (set(np.flatnonzero(values)) | self.updated_actions.get(known_state, set()))
+            if not learned:
+                continue
+            if known_state == state:
+                best = max(sorted(learned), key=lambda idx: values[idx])
+                return ACTIONS[best], float(values[best]), "trained_state"
+            # History is categorical. The other dimensions are ordered risk/resource bins.
+            distance = sum(abs(a - b) for a, b in zip(state[:-1], known_state[:-1])) + (state[-1] != known_state[-1])
+            candidates.setdefault(distance, []).append((values, learned))
+        if not candidates:
+            return "monitor_area_further", 0.0, "untrained_policy"
+        estimates = defaultdict(list)
+        for values, learned in candidates[min(candidates)]:
+            for idx in sorted(learned):
+                estimates[idx].append(values[idx])
+        scores = {idx: float(np.mean(values)) for idx, values in estimates.items()}
+        best = max(sorted(scores), key=scores.get)
+        return ACTIONS[best], scores[best], "nearest_trained_state"
 
     def save_q_table(self, filepath: Path) -> None:
         filepath.parent.mkdir(parents=True, exist_ok=True)

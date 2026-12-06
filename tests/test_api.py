@@ -65,6 +65,25 @@ def test_search_compare_endpoint():
     assert data["best_hospital_diversion"]["assigned_hospital"] != "HOSP_NORTH_SUBDIV"
 
 
+def test_overview_referral_and_ward_search_have_separate_inputs():
+    request = {"origin": "ZONE_CENTRAL"}
+    ordinary = client.post("/api/search/hospital-route", json=request).json()
+    current_hospital = ordinary["assigned_hospital"]
+    diverted = client.post("/api/search/hospital-route", json={
+        **request, "saturated_hospitals": [current_hospital],
+    }).json()
+    assert diverted["assigned_hospital"] != current_hospital
+    assert diverted["path"][0] == request["origin"]
+    assert client.post("/api/search/hospital-route", json=request).json()["assigned_hospital"] == current_hospital
+    assert client.post("/api/search/hospital-route", json={"origin": current_hospital}).status_code == 422
+
+    comparison = client.post("/api/search/compare", json={
+        **request, "destination": "ZONE_NORTH", "include_hospital_diversion": False,
+    }).json()
+    assert comparison["best_hospital_diversion"] is None
+    assert len(comparison["comparisons"]) == 4
+
+
 def test_csp_planning_uncertainty_and_scenarios():
     csp_resp = client.post(
         "/api/csp/allocate",

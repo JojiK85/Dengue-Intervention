@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo } from 'react'
 import { cn } from '@/lib/utils'
 import type { AlertLevel, CityTopology, HospitalStatus, ZoneSnapshot } from '@/types/dengue'
 import './SpatialCityMap.css'
@@ -23,16 +23,6 @@ interface SpatialCityMapProps {
 
 const WIDTH = 760
 const HEIGHT = 450
-const CENTER_OFFSETS: Record<string, Point> = {
-  HOSP_CIVIL_CENTRAL: { x: -52, y: -46 },
-  DEPOT_CENTRAL_VECTOR: { x: -65, y: 30 },
-  LAB_MUNICIPAL_PCR: { x: 65, y: -28 },
-}
-const HOSPITAL_LABELS: Record<string, string> = {
-  HOSP_CIVIL_CENTRAL: 'Civil Hosp.',
-  HOSP_NORTH_SUBDIV: 'North Hosp.',
-  HOSP_SOUTH_GENERAL: 'South Hosp.',
-}
 const ALERT_COLORS: Record<AlertLevel, string> = {
   GREEN: 'var(--chart-green)',
   YELLOW: 'var(--chart-amber)',
@@ -59,11 +49,23 @@ function projectCity({ zones, facilities }: CityTopology) {
     },
   ]))
 
-  const center = coords.ZONE_CENTRAL
-  if (center) {
-    for (const [id, offset] of Object.entries(CENTER_OFFSETS)) {
-      if (coords[id]) coords[id] = { x: center.x + offset.x, y: center.y + offset.y }
-    }
+  const placed = zones.map((zone) => coords[zone.zone_id])
+  for (const facility of facilities) {
+    const pt = coords[facility.facility_id]
+    const candidates = [
+      pt,
+      ...[-1, 1].flatMap((direction) => [
+        { x: pt.x + direction * 48, y: pt.y - 35 },
+        { x: pt.x + direction * 48, y: pt.y + 35 },
+      ]),
+    ]
+    const visible = candidates.filter(({ x, y }) => x >= 48 && x <= WIDTH - 48 && y >= 24 && y <= HEIGHT - 24)
+    const clearance = (point: Point) => Math.min(...placed.map((other) => Math.hypot(point.x - other.x, point.y - other.y)))
+    const position = visible.find((point) => clearance(point) >= 54)
+      ?? visible.sort((a, b) => clearance(b) - clearance(a))[0]
+      ?? pt
+    coords[facility.facility_id] = position
+    placed.push(position)
   }
 
   return coords
@@ -71,6 +73,8 @@ function projectCity({ zones, facilities }: CityTopology) {
 
 const roadKey = (from: string, to: string) => [from, to].sort().join('/')
 const linePoints = (points: Point[]) => points.map(({ x, y }) => `${x},${y}`).join(' ')
+const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 })
+const shortLabel = (name: string) => name.split(' ')[0]
 
 export function SpatialCityMap({
   topology,
@@ -86,7 +90,6 @@ export function SpatialCityMap({
   layerMode = 'infra',
 }: SpatialCityMapProps) {
   const markerId = useId()
-  const [hoveredZone, setHoveredZone] = useState<string>()
   const coords = useMemo(() => projectCity(topology), [topology])
   const roads = useMemo(() => topology.road_edges.flatMap((edge) => {
     const from = coords[edge.source]
@@ -116,7 +119,8 @@ export function SpatialCityMap({
 
   return (
     <div className="@container relative overflow-hidden bg-[var(--city-map-land)]">
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block h-auto w-full select-none font-sans" aria-label="Municipal city road network">
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block h-auto w-full select-none font-sans"
+        aria-label={layerMode === 'mobility' ? 'Municipal commuter flow network' : 'Municipal city road network'}>
         <defs>
           <marker id={markerId} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
             <path d="M 0 1 L 10 5 L 0 9 Z" fill="var(--chart-blue)" />
@@ -133,14 +137,14 @@ export function SpatialCityMap({
         })}
 
         <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-          {roads.map((road) => (
-            <polyline key={road.key} points={linePoints(road.points)} stroke="var(--city-map-road-edge)" strokeWidth={10} />
-          ))}
-          {roads.map((road) => (
-            <polyline key={road.key} points={linePoints(road.points)} stroke="var(--city-map-road)" strokeWidth={7} />
-          ))}
           {layerMode === 'infra' && (
             <>
+              {roads.map((road) => (
+                <polyline key={road.key} points={linePoints(road.points)} stroke="var(--city-map-road-edge)" strokeWidth={10} />
+              ))}
+              {roads.map((road) => (
+                <polyline key={road.key} points={linePoints(road.points)} stroke="var(--city-map-road)" strokeWidth={7} />
+              ))}
               {prior.map((road) => (
                 <polyline key={road.index} points={linePoints(road.points)} stroke="var(--chart-neutral)" strokeWidth={3} strokeDasharray="4 6" />
               ))}
@@ -155,31 +159,35 @@ export function SpatialCityMap({
         </g>
 
         {layerMode === 'mobility' && topology.mobility_edges
-          .filter((edge) => edge.probability >= 0.18)
+          .filter((edge) => edge.probability > 0 && edge.source === selectedZoneId)
           .map((edge) => {
             const from = coords[edge.source]
             const to = coords[edge.target]
             if (!from || !to) return null
             const cx = (from.x + to.x) / 2 - (to.y - from.y) * 0.15
             const cy = (from.y + to.y) / 2 + (to.x - from.x) * 0.15
-            const active = edge.source === (hoveredZone ?? selectedZoneId)
+            const tipDistance = Math.min(18, Math.hypot(cx - to.x, cy - to.y) / 2)
+            const tipOffset = tipDistance / (Math.hypot(cx - to.x, cy - to.y) || 1)
+            const tip = { x: to.x + (cx - to.x) * tipOffset, y: to.y + (cy - to.y) * tipOffset }
             return (
-              <path key={`${edge.source}-${edge.target}`} d={`M ${from.x} ${from.y} Q ${cx} ${cy} ${to.x} ${to.y}`}
-                fill="none" stroke="var(--chart-blue)" strokeWidth={active ? 2.5 : 1.5} opacity={active ? 0.95 : 0.35}
-                strokeDasharray="5 4" markerEnd={`url(#${markerId})`} />
+              <path key={`${edge.source}-${edge.target}`} d={`M ${from.x} ${from.y} Q ${cx} ${cy} ${tip.x} ${tip.y}`}
+                fill="none" stroke="var(--chart-blue)" strokeWidth={1 + edge.probability * 6} opacity={0.85}
+                data-flow-from={edge.source} strokeDasharray="5 4" markerEnd={`url(#${markerId})`}>
+                <title>{`${topology.zones.find((zone) => zone.zone_id === edge.source)?.zone_name ?? edge.source} to ${topology.zones.find((zone) => zone.zone_id === edge.target)?.zone_name ?? edge.target} · ${percent.format(edge.probability)}`}</title>
+              </path>
             )
           })}
 
-        {topology.facilities.map((facility) => {
+        {layerMode === 'infra' && topology.facilities.map((facility) => {
           const pt = coords[facility.facility_id]
           const hospital = facility.facility_type === 'hospital'
           const available = hospitals?.find((item) => item.facility_id === facility.facility_id)?.available_beds ?? facility.available_beds
           const full = hospital && available <= 0
           const destination = layerMode === 'infra' && highlightedPath.at(-1) === facility.facility_id
           const label = hospital
-            ? HOSPITAL_LABELS[facility.facility_id] ?? 'Hospital'
+            ? `${shortLabel(facility.facility_name)} hosp.`
             : facility.facility_type === 'depot' ? 'Depot' : 'PCR lab'
-          const labelOnLeft = facility.facility_type === 'depot' || facility.facility_id === 'HOSP_CIVIL_CENTRAL'
+          const labelOnLeft = pt.x > WIDTH / 2
           const color = full ? 'var(--chart-red)' : destination ? 'var(--chart-blue)' : 'var(--chart-neutral)'
           return (
             <g key={facility.facility_id} transform={`translate(${pt.x} ${pt.y})`}>
@@ -205,7 +213,7 @@ export function SpatialCityMap({
           const pt = coords[id]
           const snap = zones?.[id]
           const active = selectedZoneId === id || highlightedZones.includes(id)
-          const name = id.replace('ZONE_', '').replace('SLUM_LAKE', 'Lake').toLowerCase().replace(/^./, (letter) => letter.toUpperCase())
+          const name = shortLabel(zone.zone_name)
           const sublabel = wardLabels?.[id] ?? (snap ? `${Math.round(snap.risk_score * 100)}% risk` : undefined)
           const color = snap ? ALERT_COLORS[snap.alert_level] : 'var(--chart-neutral)'
           return (
@@ -220,7 +228,6 @@ export function SpatialCityMap({
                   onSelectZone(id)
                 }
               } : undefined}
-              onMouseEnter={() => setHoveredZone(id)} onMouseLeave={() => setHoveredZone(undefined)}
               className={cn('city-map-ward', onSelectZone && 'cursor-pointer')}>
               <title>{zone.zone_name}{snap?.underreporting_flag ? ' · Suspected under-reporting' : ''}</title>
               <circle r={26} fill="transparent" />

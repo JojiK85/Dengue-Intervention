@@ -3,6 +3,7 @@ import heapq
 import math
 import json
 from collections import deque
+from functools import partial
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Callable, Set, Tuple
@@ -40,7 +41,7 @@ def haversine_admissible_heuristic(
         return 0.0
     node_data = graph.nodes.get(node, {})
     goal_data = graph.nodes.get(goal, {})
-    if "lat" not in node_data or "lat" not in goal_data:
+    if not all(key in data for data in (node_data, goal_data) for key in ("lat", "lon")):
         return 0.0
     lat1, lon1 = float(node_data["lat"]), float(node_data["lon"])
     lat2, lon2 = float(goal_data["lat"]), float(goal_data["lon"])
@@ -161,12 +162,22 @@ def a_star_search(
     weight_key: str = "travel_time_min"
 ) -> SearchResult:
     t0 = time.perf_counter()
-    if heuristic_fn is None:
-        heuristic_fn = haversine_admissible_heuristic
     if start not in graph or goal not in graph:
         return SearchResult("A*", [], float("inf"), 0, (time.perf_counter() - t0) * 1e6)
     if start == goal:
         return SearchResult("A*", [start], 0.0, 1, (time.perf_counter() - t0) * 1e6)
+
+    if heuristic_fn is None:
+        if any(not {"lat", "lon"} <= data.keys() for _, data in graph.nodes(data=True)):
+            heuristic_fn = zero_heuristic
+        else:
+            cost_per_km = 1.0 / MAX_TRANSIT_SPEED_KM_MIN
+            for origin, destination, edge in graph.edges(data=True):
+                km = haversine_admissible_heuristic(graph, origin, destination, max_speed_km_min=1.0)
+                if km:
+                    cost_per_km = min(cost_per_km, float(edge.get(weight_key, 1.0)) / km)
+            heuristic_fn = (partial(haversine_admissible_heuristic, max_speed_km_min=1.0 / cost_per_km)
+                            if cost_per_km > 0 else zero_heuristic)
 
     counter = 0
     h_start = heuristic_fn(graph, start, goal)
@@ -226,13 +237,17 @@ class SearchEvaluator:
                 best_hospital = hosp
 
         if best_result and best_hospital:
+            distance_km = sum(
+                self.infra_graph[source][target]["distance_km"]
+                for source, target in zip(best_result.path, best_result.path[1:])
+            )
             routing_record = RoutingResult(
                 algorithm="A*",
                 source=origin_zone,
                 destination=best_hospital,
                 path=best_result.path,
                 cost_min=best_result.cost,
-                distance_km=best_result.cost * 0.55,
+                distance_km=distance_km,
                 nodes_expanded=best_result.nodes_expanded,
                 execution_time_us=best_result.execution_time_us
             )
@@ -243,16 +258,14 @@ class SearchEvaluator:
                 "available_beds": self.infra_graph.nodes[best_hospital].get("available_beds", 0),
                 "path": best_result.path,
                 "travel_time_min": round(best_result.cost, 2),
+                "distance_km": round(distance_km, 3),
                 "nodes_expanded": best_result.nodes_expanded
             }
         return {"origin_zone": origin_zone, "error": f"No accessible hospital found from {origin_zone}"}
 
     def route_field_team(self, depot_id: str, target_zones: List[str]) -> Dict[str, Any]:
-        if not target_zones:
-            return {"depot": depot_id, "route": [depot_id], "total_travel_time_min": 0.0}
-
         current = depot_id
-        unvisited = list(target_zones)
+        unvisited = list(dict.fromkeys(zone for zone in target_zones if zone != depot_id))
         complete_path = [current]
         total_time = 0.0
 
@@ -271,12 +284,13 @@ class SearchEvaluator:
             total_time += best_cost
             complete_path.extend(best_subpath[1:])
             current = best_next
-            unvisited.remove(best_next)
+            unvisited = [zone for zone in unvisited if zone not in best_subpath]
 
         return {
             "depot": depot_id,
             "target_zones": target_zones,
             "complete_route": complete_path,
+            "unreachable_zones": unvisited,
             "total_travel_time_min": round(total_time, 2)
         }
 

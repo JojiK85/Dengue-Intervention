@@ -10,6 +10,8 @@ import pandas as pd
 
 EARTH_RADIUS_KM: float = 6371.0
 MAX_TRANSIT_SPEED_KM_MIN: float = 0.75
+HEAVY_RAIN_MM = 50.0
+REFERRAL_BEDS_REQUIRED = 2
 
 def get_project_root() -> Path:
     return Path(__file__).resolve().parent.parent
@@ -192,10 +194,48 @@ class CityState:
             for _, row in mob_df.iterrows():
                 u, v = str(row["source"]), str(row["target"])
                 flux = float(row["commuter_flux_probability"])
-                self.mobility_graph.add_edge(u, v, weight=flux)
+                if flux > 0:
+                    self.mobility_graph.add_edge(u, v, weight=flux)
 
         if weather_file.exists():
             self.weather_data = pd.read_csv(weather_file)
+
+    def apply_daily_observations(self, day: int) -> None:
+        self.current_day = day
+        demographics = self.zones.set_index("zone_id") if not self.zones.empty else pd.DataFrame()
+        daily = self.weather_data
+        if not daily.empty:
+            prior_cases = daily.loc[daily["day"] < day].groupby("zone_id")["daily_reported_cases"].sum()
+            daily = daily.loc[daily["day"] == day].set_index("zone_id", verify_integrity=True)
+        else:
+            prior_cases = {}
+        for zid, snap in self.zone_snapshots.items():
+            defaults = demographics.loc[zid]
+            row = daily.loc[zid] if zid in daily.index else {}
+            snap.day = day
+            reported = row.get("daily_reported_cases")
+            snap.report_missing = pd.isna(reported)
+            snap.confirmed_cases = 0.0 if snap.report_missing else float(reported)
+            snap.cumulative_cases = float(prior_cases.get(zid, 0)) + snap.confirmed_cases
+            suspected = row.get("suspected_cases")
+            snap.suspected_cases = None if pd.isna(suspected) else int(suspected)
+            snap.rainfall_mm = float(row.get("rainfall_mm", 10.0))
+            snap.temp_c = float(row.get("temperature_c", 29.0))
+            snap.humidity_pct = float(row.get("humidity_pct", 72.0))
+            snap.breteau_index = float(row.get("breteau_index", defaults.get("initial_breteau", 15.0)))
+            snap.adult_vector_density = float(row.get("adult_vector_index", 1.0))
+            snap.beds_occupied = int(row.get("beds_occupied", defaults.get("initial_hospital_beds_occupied", 10)))
+
+    def commuter_influx(self, zone_id: str) -> Optional[float]:
+        if zone_id not in self.mobility_graph or not self.mobility_graph.number_of_edges():
+            return None
+        population = {node: data.get("population", 0) for node, data in self.mobility_graph.nodes(data=True)}
+        outside_population = sum(population.values()) - population[zone_id]
+        if not outside_population:
+            return None
+        expected_inbound = sum(population[source] * edge["weight"] for source, _, edge
+                               in self.mobility_graph.in_edges(zone_id, data=True) if source != zone_id)
+        return expected_inbound / outside_population
 
     def get_zone_ids(self) -> List[str]:
         return sorted(list(self.zone_snapshots.keys()))

@@ -3,7 +3,7 @@ from typing import Optional
 
 import pandas as pd
 
-from src.city_state import CityState, get_outputs_dir
+from src.city_state import REFERRAL_BEDS_REQUIRED, CityState, get_outputs_dir
 from src.coordinator import AdaptiveDengueCoordinator
 from src.scenario_inputs import SimulationRequest, run_scenario, scenario_presets
 
@@ -22,7 +22,9 @@ class ScenarioRunner:
             })
             results = []
             for request in (baseline, stress):
-                coordinator = AdaptiveDengueCoordinator(CityState(), rl_agent=self.coordinator.rl_agent)
+                coordinator = AdaptiveDengueCoordinator(
+                    CityState(self.coordinator.city_state.data_dir), rl_agent=self.coordinator.rl_agent,
+                )
                 results.append(run_scenario(request, coordinator))
             return stress, *results
 
@@ -41,33 +43,37 @@ class ScenarioRunner:
         preset, baseline, surge = pair("Sudden case surge")
         before, after = ward_risk(baseline, preset.ward), ward_risk(surge, preset.ward)
         score = lambda row: row["P_Risk_Mod"] + row["P_Risk_High"]
-        record("Sudden case surge", "65 confirmed cases in North Ward",
+        record("Sudden case surge", f"{preset.observations.confirmed_cases} confirmed cases in {preset.ward}",
                "Moderate or high risk probability increases with confirmed evidence.",
                after["confirmed_cases"] == preset.observations.confirmed_cases and score(after) > score(before),
                f"{score(before):.1%} moderate or high risk", f"{score(after):.1%} moderate or high risk")
 
-        preset, baseline, missed = pair("Possible under-reporting")
+        underreporting = presets["Possible under-reporting"]["observations"]
+        preset, baseline, missed = pair("Possible under-reporting", {
+            "observations": {**underreporting, "confirmed_cases": 8},
+        })
         before, after = ward_risk(baseline, preset.ward), ward_risk(missed, preset.ward)
-        record("Possible under-reporting", "Two confirmations alongside elevated mosquito observations",
-               "Flag potential under-reporting and estimate a burden above the observed count.",
-               bool(after["underreporting_flag"] and after["estimated_true_cases"] > after["confirmed_cases"]),
-               f"Under-reporting flag: {before['underreporting_flag']}",
+        record("Possible under-reporting", f"{after['confirmed_cases']:g} confirmations at Breteau {after['breteau_index']:g}",
+               "With the same mosquito and weather observations, flag unusually low reporting and estimate a larger burden.",
+               not before["underreporting_flag"] and after["underreporting_flag"]
+               and after["estimated_true_cases"] > after["confirmed_cases"],
+               f"{before['confirmed_cases']:g} confirmed, flag: {before['underreporting_flag']}",
                f"Flag: {after['underreporting_flag']}, {after['estimated_true_cases']:g} estimated")
 
         preset, baseline, vector = pair("Mosquito-density spike")
         before, after = ward_risk(baseline, preset.ward), ward_risk(vector, preset.ward)
-        record("Mosquito-density spike", "Breteau index raised to 48 in East Ward",
+        record("Mosquito-density spike", f"Breteau index raised to {preset.observations.breteau_index:g} in {preset.ward}",
                "High risk probability increases when mosquito evidence rises.",
                after["breteau_index"] == preset.observations.breteau_index and after["P_Risk_High"] > before["P_Risk_High"],
                f"{before['P_Risk_High']:.1%} high risk", f"{after['P_Risk_High']:.1%} high risk")
 
-        _, baseline, rain = pair("Heavy rainfall", {
+        preset, baseline, rain = pair("Heavy rainfall", {
             "citywide_rainfall_mm": 10, "observations": presets["Heavy rainfall"]["observations"],
         })
         def task_count(result, action):
             return sum(item["action_type"] == action for item in result["planning_tasks"])
         dry_sprays, wet_sprays = (task_count(result, "chemical_spraying") for result in (baseline, rain))
-        record("Heavy rainfall", "85 mm simulated rainfall",
+        record("Heavy rainfall", f"{preset.citywide_rainfall_mm:g} mm simulated rainfall",
                "The revised plan removes spraying and still schedules source reduction.",
                dry_sprays > 0 and wet_sprays == 0 and task_count(rain, "source_reduction") > 0,
                f"{dry_sprays} planned spraying tasks", f"{wet_sprays} planned spraying tasks")
@@ -75,14 +81,14 @@ class ScenarioRunner:
         preset, baseline, kits = pair("Diagnostic-kit shortage")
         def allocated(result, resource):
             return sum(row[resource] for row in result["allocations"].values())
-        record("Diagnostic-kit shortage", "Only 30 kits are available",
+        record("Diagnostic-kit shortage", f"{preset.kits} diagnostic kits available",
                "Stay within stock, retain ward coverage and explain unmet service targets.",
                allocated(kits, "kits") <= preset.kits and kits["csp_is_relaxed"]
                and all(row["kits"] > 0 for row in kits["allocations"].values()),
                f"{allocated(baseline, 'kits')} kits assigned", f"{allocated(kits, 'kits')} kits assigned")
 
         preset, baseline, teams = pair("Field-team outage")
-        record("Field-team outage", "Only one team remains available",
+        record("Field-team outage", f"{preset.teams} team(s) remain available",
                "Deploy at most one team and expose coverage shortfalls.",
                allocated(teams, "teams") <= preset.teams and allocated(baseline, "teams") > 1
                and any("dispatch unmet" in issue for issue in teams["csp_conflicts"]),
@@ -92,9 +98,10 @@ class ScenarioRunner:
         central = preset.ward
         original = baseline["ward_routes"][central].get("assigned_hospital")
         diverted = crowding["ward_routes"][central].get("assigned_hospital")
-        record("Hospital crowding", "The original referral hospital reaches capacity",
+        record("Hospital crowding", f"{preset.unavailable_hospital or 'No eligible hospital'} reaches capacity",
                "Route to a different hospital with sufficient free beds.",
-               bool(original and diverted and original != diverted and crowding["ward_routes"][central]["available_beds"] >= 2),
+               bool(original and diverted and original != diverted
+                    and crowding["ward_routes"][central]["available_beds"] >= REFERRAL_BEDS_REQUIRED),
                original or "No eligible hospital", diverted or "No eligible hospital")
 
         preset, baseline, report = pair("Misleading citizen report", {
@@ -102,11 +109,14 @@ class ScenarioRunner:
         })
         west = preset.ward
         needs_verification = any(item["needs_verification"] for item in report["field_reports"])
-        confirmed = ward_risk(report, west)["confirmed_cases"]
+        original_risk, reported_risk = ward_risk(baseline, west), ward_risk(report, west)
+        confirmed = reported_risk["confirmed_cases"]
         record("Misleading citizen report", "Unverified forwarded claim in West Ward",
-               "Flag for verification and retain the confirmed count.",
-               needs_verification and confirmed == ward_risk(baseline, west)["confirmed_cases"],
-               "1 confirmed case", f"{confirmed:g} confirmed, verification {'required' if needs_verification else 'not flagged'}")
+               "Flag for verification and preserve the confirmed count and Bayesian evidence.",
+               needs_verification and confirmed == original_risk["confirmed_cases"]
+               and reported_risk["evidence"] == original_risk["evidence"],
+               f"{original_risk['confirmed_cases']:g} confirmed",
+               f"{confirmed:g} confirmed, verification {'required' if needs_verification else 'not flagged'}")
 
         frame = pd.DataFrame(rows)
         folder = output_dir or get_outputs_dir()

@@ -52,10 +52,9 @@ def render_ai_modules_page(coordinator: Any, daily_result: Dict[str, Any], root_
             "humidity_pct": 78.0,
             "breteau_index": bi,
             "daily_reported_cases": cases,
-            "citizen_fever_calls": 12,
         })
         m1, m2, m3 = st.columns(3)
-        m1.metric("Posterior High-Risk Probability", f"{est.get('posterior_high_risk', est.get('risk_score', 0.0)):.3f}")
+        m1.metric("Posterior High-Risk Probability", f"{est['p_high']:.3f}")
         m2.metric("Surveillance Confidence", f"{est.get('confidence_score', 0.0):.3f}")
         m3.metric("Derived Alert Level", str(est.get("alert_level", "YELLOW")))
 

@@ -28,11 +28,15 @@ npm --prefix ./frontend run build
 python -m uvicorn api.server:app --host 127.0.0.1 --port 8000
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). In **City Command**, choose a day and click a ward on the map or use the ward selector. The inspector keeps that day and ward selected across all five modules. **Run scenario** opens presets and editable evidence, fleet and hospital constraints, follow-up observations, and policy inputs. A successful run updates the map and inspector together. **Daily report** opens the report for the state on screen.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). In **Overview**, click a ward on the synthetic city map or use the ward selector. The road network supports ambulance routing and hospital diversion. **Commuter flow** shows the modeled share of commuters leaving the selected ward for each destination. The other tabs keep the selected day and ward and show the corresponding module results.
+
+**Run scenario** opens editable evidence, resource limits, follow-up observations, and policy inputs. A successful run updates all five modules. **Planning** shows the work and resources for each stage. Its optional disruption exercise previews a separate schedule. **Daily report** opens the report for the current integrated run.
 
 **Compare Scenarios** runs eight isolated baseline/stress pairs and shows the measured result and criterion for each one. The Bayesian probabilities, response deadline, dispatch fleet, and follow-up threshold are parameters of the synthetic exercise.
 
 The command center and standalone worksheet load scenario presets, defaults, and numeric limits from the API. The stress runner uses the same preset definitions. Its paired baselines hold other conditions constant where needed, for example comparing a dry and a wet day with the same ward evidence. Existing input CSVs are preserved at startup. Run `python -m src.data_generator` explicitly to regenerate the synthetic inputs.
+
+The bundled CSVs represent 30 simulated days across six wards. Ward weather, case counts, and mosquito observations come from the daily surveillance CSV. The Bayesian model uses commuter influx derived from the mobility CSV and distinguishes a missing confirmation from a reported zero. The scenario checks and five-policy benchmark measure behavior in this synthetic dataset.
 
 For hot reload, run the same Python server and use `npm --prefix ./frontend run dev` in another terminal. Open the address Vite prints.
 

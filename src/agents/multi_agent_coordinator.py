@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Collection, Dict, List, Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 import urllib.request
@@ -117,19 +117,21 @@ class CoordinatorAgent:
             return None, public_status.get(exc.code, "provider_error")
         except (TimeoutError, URLError):
             return None, "connection_error"
-        except (KeyError, IndexError, TypeError, ValueError):
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
             return None, "invalid_response"
 
     def review_reports(self, city_state: CityState, raw_reports: Optional[List[str]]) -> List[ParsedFieldReport]:
         parsed_reports: List[ParsedFieldReport] = []
+        names = {ward: city_state.infra_graph.nodes[ward].get("name", "") for ward in city_state.get_zone_ids()}
         for text in raw_reports or []:
-            parsed = parse_field_report(text)
+            parsed = parse_field_report(text, ward_names=names)
             if parsed.ward_id in city_state.zone_snapshots:
                 snap = city_state.zone_snapshots[parsed.ward_id]
                 parsed = parse_field_report(
                     text,
                     known_confirmed_cases=None if snap.report_missing else snap.confirmed_cases,
                     known_breteau_index=snap.breteau_index,
+                    ward_names=names,
                 )
             parsed_reports.append(parsed)
         return parsed_reports
@@ -145,6 +147,7 @@ class CoordinatorAgent:
         use_gemini: bool = True,
         ward_routes: Optional[Dict[str, Dict[str, object]]] = None,
         parsed_reports: Optional[List[ParsedFieldReport]] = None,
+        feasible_actions: Optional[Dict[str, Collection[str]]] = None,
     ) -> DailyMultiAgentPlan:
         if parsed_reports is None:
             parsed_reports = self.review_reports(city_state, raw_reports)
@@ -164,7 +167,8 @@ class CoordinatorAgent:
                 else:
                     routing_note = "No referral with sufficient free beds."
             ward_recs = [
-                self.hospital_agent.evaluate(snap, routing_note),
+                self.hospital_agent.evaluate(snap, routing_note, route_available=None if route is None
+                                             else bool(route.get("assigned_hospital"))),
                 self.lab_agent.evaluate(snap, csp_kits.get(ward_id, 0)),
                 self.field_agent.evaluate(snap, parsed_reports),
                 self.mosquito_agent.evaluate(snap, critical_path),
@@ -172,17 +176,27 @@ class CoordinatorAgent:
             ]
             all_recs.extend(ward_recs)
 
-            # Reconcile by highest operational priority, preferring RL action on ties
-            best_rec = max(ward_recs, key=lambda r: (PRIORITY_RANK.get(r.priority, 1), r.agent_name == "PublicHealthAgent"))
+            ranked = sorted(ward_recs, key=lambda r: (PRIORITY_RANK[r.priority], r.agent_name == "PublicHealthAgent"),
+                            reverse=True)
+            allowed = (feasible_actions or {}).get(ward_id)
+            best_rec = next((rec for rec in ranked if allowed is None or rec.recommended_action in allowed), None)
+            if best_rec is None:
+                best_rec = AgentRecommendation("CoordinatorAgent", ward_id, ranked[0].priority,
+                                               "monitor_area_further", "No specialist action is feasible.")
+            rationale = best_rec.rationale
+            if allowed is not None and ranked[0].recommended_action not in allowed:
+                action = ranked[0].recommended_action.replace("_", " ")
+                rationale += f" Proposal to {action} is pending because it is outside the feasible response options."
             provenance = sorted({tag for rec in ward_recs for tag in rec.provenance_tags})
             ward_decisions[ward_id] = {
                 "selected_action": best_rec.recommended_action,
                 "priority": best_rec.priority,
                 "lead_agent": best_rec.agent_name,
-                "rationale": best_rec.rationale,
+                "rationale": rationale,
                 "provenance_tags": provenance,
             }
-            advisories[ward_id] = self.comms_agent.generate_ward_advisory(snap, best_rec.recommended_action)
+            advisories[ward_id] = self.comms_agent.generate_ward_advisory(
+                snap, best_rec.recommended_action, city_state.infra_graph.nodes[ward_id].get("name"))
 
         high_wards = [w for w, d in ward_decisions.items() if d["priority"] == "HIGH"]
         det_brief = (
@@ -207,6 +221,6 @@ class CoordinatorAgent:
             recommendations=all_recs,
             ward_decisions=ward_decisions,
             advisories=advisories,
-            executive_brief=gemini_brief or det_brief,
+            executive_brief=gemini_brief or facts,
             gemini_status=gemini_status,
         )

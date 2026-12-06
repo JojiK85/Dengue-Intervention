@@ -20,14 +20,17 @@ class AgentRecommendation:
 class HospitalAgent:
     """Monitors ward hospital bed occupancy and triggers triage or surge prep."""
 
-    def evaluate(self, snap: ZoneSnapshot, routing_note: str = "") -> AgentRecommendation:
+    def evaluate(self, snap: ZoneSnapshot, routing_note: str = "", route_available: bool | None = None) -> AgentRecommendation:
         occ = snap.beds_occupied / max(1, snap.beds_capacity)
-        if occ >= 0.85:
+        if route_available is False:
+            priority, action = "HIGH", "escalate_to_authorities"
+            rationale = f"Ward bed occupancy is {occ:.0%}. Request a capacity review."
+        elif occ >= 0.85:
             priority, action = "HIGH", "increase_hospital_preparedness"
-            rationale = f"Bed occupancy at {occ:.0%}; prepare overflow ward and divert mild cases."
+            rationale = f"Bed occupancy at {occ:.0%}. Review overflow capacity with hospital staff."
         elif occ >= 0.65:
             priority, action = "MEDIUM", "monitor_area_further"
-            rationale = f"Bed occupancy at {occ:.0%}; keep triage desk active."
+            rationale = f"Bed occupancy at {occ:.0%}. Monitor triage capacity."
         else:
             priority, action = "LOW", "monitor_area_further"
             rationale = f"Bed occupancy stable at {occ:.0%}."
@@ -41,7 +44,7 @@ class HospitalAgent:
             rationale=rationale,
             provenance_tags=[
                 f"CityState:beds={snap.beds_occupied}/{snap.beds_capacity}",
-                "Module1:triage_routing",
+                f"Module1:eligible_referral={route_available}" if route_available is not None else "Module1:referral_not_checked",
             ],
         )
 
@@ -52,10 +55,8 @@ class LaboratoryAgent:
     def evaluate(self, snap: ZoneSnapshot, csp_kits_assigned: int) -> AgentRecommendation:
         if snap.underreporting_flag or snap.kits_remaining < 18:
             priority, action = "HIGH", "allocate_extra_tests"
-            rationale = (
-                f"Low kit stock ({snap.kits_remaining}) or under-reporting flagged; "
-                f"CSP allocated {csp_kits_assigned} kits."
-            )
+            reason = "Possible under-reporting flagged" if snap.underreporting_flag else "Ward kit stock is low"
+            rationale = f"{reason}. CSP allocated {csp_kits_assigned} kits."
         else:
             priority, action = "LOW", "monitor_area_further"
             rationale = f"Kit inventory adequate ({snap.kits_remaining} remaining; {csp_kits_assigned} assigned)."
@@ -122,7 +123,7 @@ class MosquitoControlAgent:
             provenance_tags=[
                 f"CityState:breteau={snap.breteau_index:.1f}",
                 f"CityState:rain_mm={snap.rainfall_mm:.1f}",
-                f"Module2_CPM:critical_tasks={len(critical_path)}",
+                f"Module2_CPM:ward_critical_tasks={sum(task.endswith(f'_{snap.zone_id}') for task in critical_path)}",
             ],
         )
 

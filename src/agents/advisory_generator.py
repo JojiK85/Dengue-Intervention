@@ -34,8 +34,9 @@ class CitizenCommunicationAgent:
         self,
         snap: ZoneSnapshot,
         recommended_action: str,
+        ward_name: str | None = None,
     ) -> Dict[str, str]:
-        ward_en = WARD_DISPLAY_EN.get(snap.zone_id, snap.zone_id)
+        ward_en = ward_name or WARD_DISPLAY_EN.get(snap.zone_id, snap.zone_id)
 
         # Avoid stating an outbreak is confirmed when surveillance confidence is low
         ward_or = WARD_DISPLAY_OR.get(snap.zone_id, snap.zone_id)
@@ -45,12 +46,12 @@ class CitizenCommunicationAgent:
                 "No confirmed surge is declared while field verification continues."
             )
             status_or = f"{ward_or}ରେ ମଶା ସମ୍ପର୍କିତ ସୂଚନା ଯାଞ୍ଚ ଚାଲିଛି। ରୋଗୀ ସଂଖ୍ୟା ବଢ଼ିଥିବା ଏପର୍ଯ୍ୟନ୍ତ ସ୍ଥିର ହୋଇନାହିଁ।"
-        elif snap.risk_score >= 0.65:
+        elif snap.risk_score >= 0.65 or snap.alert_level in {"RED", "ORANGE"}:
             status_en = (
-                f"Preventive health notice for {ward_en}: higher mosquito breeding risk observed "
-                f"(Breteau Index {snap.breteau_index:.0f})."
+                f"Preventive health notice for {ward_en}: surveillance data suggest elevated dengue risk. "
+                f"The recorded Breteau index is {snap.breteau_index:.0f}."
             )
-            status_or = f"{ward_or}ରେ ମଶା ବଂଶବୃଦ୍ଧିର ଆଶଙ୍କା ଅଧିକ (ବ୍ରେଟୋ ସୂଚକାଙ୍କ {snap.breteau_index:.0f})।"
+            status_or = f"{ward_or}ରେ ଡେଙ୍ଗୁ ଆଶଙ୍କା ଅଧିକ ବୋଲି ଆକଳନ କରାଯାଇଛି (ବ୍ରେଟୋ ସୂଚକାଙ୍କ {snap.breteau_index:.0f})।"
         else:
             status_en = (
                 f"General prevention reminder for {ward_en}: dengue risk remains moderate to low. "
@@ -71,5 +72,5 @@ class CitizenCommunicationAgent:
             "ward_id": snap.zone_id,
             "english_advisory": self._sanitize_text(f"{status_en} Preventive steps: {steps_en}"),
             "odia_advisory": f"{status_or} {steps_or}",
-            "provenance": f"Module3:risk={snap.risk_score:.2f},conf={snap.confidence_score:.2f};Module4:{recommended_action}",
+            "provenance": f"Module3:risk={snap.risk_score:.2f},conf={snap.confidence_score:.2f};Module5:proposal={recommended_action}",
         }

@@ -1,9 +1,8 @@
 import json
 from dataclasses import replace
-from pathlib import Path
 from typing import Dict, List, Any, Optional
 
-from src.city_state import CityState, PlanStep, RoutingResult, get_outputs_dir, setup_logger
+from src.city_state import HEAVY_RAIN_MM, REFERRAL_BEDS_REQUIRED, CityState, get_outputs_dir, setup_logger
 from src.module1_search import SearchEvaluator
 from src.module1_csp import DengueResourceAllocator, AllocationResult
 from src.module2_planning import InterventionPlanner, OnlineExecutionMonitor
@@ -105,24 +104,8 @@ class AdaptiveDengueCoordinator:
         use_gemini: bool = False,
         save_artifacts: bool = True,
     ) -> Dict[str, Any]:
-        self.city_state.current_day = day
-        for snap in self.city_state.zone_snapshots.values():
-            snap.day = day
-            snap.report_missing = False
-            snap.suspected_cases = None
+        self.city_state.apply_daily_observations(day)
         logger.info(f"=== Commencing Decision Pipeline for Day {day:02d} ===")
-
-        if not self.city_state.weather_data.empty:
-            day_weather = self.city_state.weather_data[self.city_state.weather_data["day"] == day]
-            for _, row in day_weather.iterrows():
-                zid = str(row["zone_id"])
-                if zid in self.city_state.zone_snapshots:
-                    snap = self.city_state.zone_snapshots[zid]
-                    snap.rainfall_mm = float(row.get("rainfall_mm", 10.0))
-                    snap.temp_c = float(row.get("temperature_c", 29.0))
-                    snap.humidity_pct = float(row.get("humidity_pct", 72.0))
-                    snap.breteau_index = float(row.get("breteau_index", 15.0))
-                    snap.confirmed_cases = float(row.get("daily_reported_cases", 5.0))
 
         if weather_override:
             for snap in self.city_state.zone_snapshots.values():
@@ -133,11 +116,15 @@ class AdaptiveDengueCoordinator:
 
         for zid, observations in (ward_overrides or {}).items():
             snap = self.city_state.zone_snapshots[zid]
-            snap.confirmed_cases = observations.get("confirmed_cases", snap.confirmed_cases)
-            snap.report_missing = observations.get("report_missing", False)
-            snap.suspected_cases = observations.get("suspected_cases")
-            if snap.report_missing:
+            prior_cases = snap.confirmed_cases
+            if "confirmed_cases" in observations:
+                snap.confirmed_cases = observations["confirmed_cases"]
+                snap.report_missing = False
+            if observations.get("report_missing"):
+                snap.report_missing = True
                 snap.confirmed_cases = 0.0
+            snap.cumulative_cases += snap.confirmed_cases - prior_cases
+            snap.suspected_cases = observations.get("suspected_cases", snap.suspected_cases)
             snap.breteau_index = observations.get("breteau_index", snap.breteau_index)
             snap.rainfall_mm = observations.get("rainfall_mm", snap.rainfall_mm)
             snap.temp_c = observations.get("temperature_c", snap.temp_c)
@@ -157,6 +144,18 @@ class AdaptiveDengueCoordinator:
         posterior = self.risk_estimator.evaluate_city_surveillance(
             self.city_state, save_artifacts=save_artifacts, additional_evidence=evidence)
         zone_risks = {zid: snap.alert_level for zid, snap in self.city_state.zone_snapshots.items()}
+        weather_by_ward = {zid: "Rain" if snap.rainfall_mm >= HEAVY_RAIN_MM else "Clear"
+                           for zid, snap in self.city_state.zone_snapshots.items()}
+        current_weather = "Rain" if "Rain" in weather_by_ward.values() else "Clear"
+        planning_monitor = {
+            zid: self.monitor.assess_follow_up(
+                self.city_state.zone_snapshots[zid].breteau_index, observations["follow_up_breteau_index"])
+            for zid, observations in (ward_overrides or {}).items()
+            if "follow_up_breteau_index" in observations
+        }
+        field_service = {zid for zid, assessment in planning_monitor.items()
+                         if assessment["status"] == "reassessment_needed"}
+        field_service.update(zid for zid, observations in evidence.items() if observations.get("field_vector_signal"))
 
         budgets = resource_override or {}
         avail_teams = budgets.get("teams", 5)
@@ -169,6 +168,9 @@ class AdaptiveDengueCoordinator:
             vehicles=budgets.get("vehicles", 5),
             spraying_units=budgets.get("spraying_units"),
             response_minutes=budgets.get("response_minutes", 30),
+            field_service_zones=field_service,
+            spraying_zones={zid for zid, risk in zone_risks.items()
+                            if risk in {"RED", "ORANGE"} and weather_by_ward[zid] == "Clear"},
         )
 
         for zid, alloc in csp_result.allocation.items():
@@ -176,11 +178,12 @@ class AdaptiveDengueCoordinator:
                 self.city_state.zone_snapshots[zid].teams_active = alloc.get("teams", 0)
                 self.city_state.zone_snapshots[zid].kits_remaining = alloc.get("kits", 0)
 
-        ward_routes = {zid: self.search_evaluator.route_patient_to_best_hospital(zid, min_beds_required=2)
+        ward_routes = {zid: self.search_evaluator.route_patient_to_best_hospital(
+            zid, min_beds_required=REFERRAL_BEDS_REQUIRED)
                        for zid in self.city_state.get_zone_ids()}
         for zid, route in ward_routes.items():
-            if route.get("available_beds", 0) < 2:
-                ward_routes[zid] = {"origin_zone": zid, "error": "No reachable hospital has two free beds."}
+            if route.get("available_beds", 0) < REFERRAL_BEDS_REQUIRED:
+                ward_routes[zid] = {"origin_zone": zid, "error": route.get("error", "No eligible hospital has enough beds.")}
         routing_actions = [ward_routes[zid] for zid, risk in zone_risks.items() if risk in {"RED", "ORANGE"}]
 
         goals_by_zone = {}
@@ -195,18 +198,14 @@ class AdaptiveDengueCoordinator:
                 }
             else:
                 goals_by_zone[zid] = {f"surveillance_active_{zid}"}
+            if zid in field_service:
+                goals_by_zone[zid].add(f"breeding_sites_identified_{zid}")
+            if zid in planning_monitor:
+                goals_by_zone[zid].add(f"follow_up_recorded_{zid}")
 
         initial_state = {f"zone_active_{zid}" for zid in self.city_state.get_zone_ids()}
-        current_weather = "Rain" if any(s.rainfall_mm >= 50.0 for s in self.city_state.zone_snapshots.values()) else "Clear"
 
-        planning_monitor = {}
-        for zid, observations in (ward_overrides or {}).items():
-            if "follow_up_breteau_index" in observations:
-                goals_by_zone[zid].add(f"follow_up_recorded_{zid}")
-                planning_monitor[zid] = self.monitor.assess_follow_up(
-                    self.city_state.zone_snapshots[zid].breteau_index, observations["follow_up_breteau_index"])
-
-        multi_zone_plan = self.planner.build_multi_zone_plan(initial_state, goals_by_zone, current_weather)
+        multi_zone_plan = self.planner.build_multi_zone_plan(initial_state, goals_by_zone, weather_by_ward)
         for zid, assessment in planning_monitor.items():
             if assessment["status"] == "reassessment_needed":
                 catalog = self.planner.catalogs[zid]
@@ -218,19 +217,15 @@ class AdaptiveDengueCoordinator:
                 ])
 
         available_for_plan = min(avail_teams, budgets.get("vehicles", 5))
-        active_units = budgets.get("spraying_units")
-        if active_units is None:
-            active_units = sum(data.get("spraying_units", 0) for _, data in self.city_state.infra_graph.nodes(data=True)
-                               if data.get("node_type") == "depot")
         scheduled, deferred = [], []
         available_facts = set(initial_state)
         for action in multi_zone_plan:
             is_spray = action.name.startswith("chemical_spraying_")
             allocation = csp_result.allocation[action.zone]
             shortage = []
-            if action.required_teams > available_for_plan:
-                shortage.append("teams or vehicles")
-            if is_spray and active_units == 0:
+            if action.required_teams > allocation["teams"]:
+                shortage.append("ward teams or vehicles")
+            if is_spray and allocation["spraying_units"] == 0:
                 shortage.append("spraying units")
             if action.required_kits > allocation["kits"]:
                 shortage.append("diagnostic kits")
@@ -248,12 +243,26 @@ class AdaptiveDengueCoordinator:
         cpm_tasks, critical_path, project_duration = self.planner.build_cpm_schedule(scheduled, stages)
 
         rl_recommendations: Dict[str, Dict[str, Any]] = {}
+        feasible_actions = {}
         for zid, snap in self.city_state.zone_snapshots.items():
             recent = (recent_interventions or {}).get(zid)
             state_tuple = self._snapshot_to_rl_state(snap, recent)
-            action_name, q_val = self.rl_agent.recommend_ward_action(state_tuple)
+            allocation = csp_result.allocation[zid]
+            allowed = {"issue_awareness_campaign", "monitor_area_further", "escalate_to_authorities"}
+            if allocation["kits"]:
+                allowed.add("allocate_extra_tests")
+            if allocation["teams"]:
+                allowed.update(("dispatch_surveillance_team", "inspect_breeding_sites"))
+            if any(action.zone == zid and action.name.startswith(("source_reduction_", "chemical_spraying_"))
+                   for action in scheduled):
+                allowed.add("conduct_mosquito_control")
+            if allocation["beds"] and "assigned_hospital" in ward_routes[zid]:
+                allowed.add("increase_hospital_preparedness")
+            feasible_actions[zid] = allowed
+            action_name, q_val, policy_state = self.rl_agent.recommendation(state_tuple, allowed)
             rl_recommendations[zid] = {"state": state_tuple, "action": action_name,
-                                      "q_value": round(q_val, 3), "recent_intervention": recent}
+                                      "q_value": round(q_val, 3), "recent_intervention": recent,
+                                      "policy_state": policy_state}
 
         csp_kits = {zid: alloc.get("kits", 0) for zid, alloc in csp_result.allocation.items()}
         ma_plan = self.multi_agent_coordinator.coordinate_day(
@@ -265,6 +274,7 @@ class AdaptiveDengueCoordinator:
             parsed_reports=parsed_reports,
             ward_routes=ward_routes,
             use_gemini=use_gemini,
+            feasible_actions=feasible_actions,
         )
 
         report_addendum = ["", "### 4. Policy and agent proposals"]
@@ -308,7 +318,9 @@ class AdaptiveDengueCoordinator:
             return {
                 **daily_summary,
                 "gemini_status": ma_plan.gemini_status,
+                "csp": csp_result.to_dict(),
                 "allocations": csp_result.allocation,
+                "allocation_requirements": csp_result.requirements,
                 "ward_routes": ward_routes,
                 "risk_clusters": self.search_evaluator.detect_high_risk_clusters(),
                 "commuter_pathways": {zid: self.search_evaluator.trace_transmission_pathways(zid)
@@ -316,6 +328,7 @@ class AdaptiveDengueCoordinator:
                 "planning_monitor": planning_monitor,
                 "planning_deferred": deferred,
                 "planning_stages": stages,
+                "ward_weather": weather_by_ward,
                 "planning_tasks": [task.to_dict() for task in cpm_tasks],
                 "posteriors": posterior.astype(object).where(posterior.notna(), None).to_dict(orient="records"),
                 "specialist_recommendations": [

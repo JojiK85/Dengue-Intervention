@@ -1,6 +1,6 @@
 """Discrete-time spatial SEIR-vector MDP environment for Bhubaneswar wards."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 
@@ -29,6 +29,8 @@ ACTION_COSTS: Dict[str, float] = {
 }
 
 StateTuple = Tuple[int, int, int, int, int, int, int]
+REPORTING_RECOVERY_THRESHOLD = 0.75
+MONITOR_ACTION = ACTIONS.index("monitor_area_further")
 
 
 def encode_ward_state(risk: float, breteau: float, hospital_load: float, kits: float,
@@ -47,7 +49,7 @@ def encode_ward_state(risk: float, breteau: float, hospital_load: float, kits: f
 @dataclass
 class DengueMDPConfig:
     horizon_days: int = 30
-    underreported_ward: str = "ZONE_SLUM_LAKE"
+    underreported_ward: Optional[str] = None
     base_transmission: float = 0.085
     recovery_rate: float = 0.14
 
@@ -58,6 +60,11 @@ class SpatialDengueEnv:
     def __init__(self, city_state: Optional[CityState] = None, config: Optional[DengueMDPConfig] = None, seed: int = 42):
         self.city_state = city_state or CityState()
         self.config = config or DengueMDPConfig()
+        if self.config.underreported_ward is None:
+            demographics = self.city_state.zones
+            if not demographics.empty and "underreporting_factor" in demographics:
+                ward = demographics.loc[demographics["underreporting_factor"].idxmax(), "zone_id"]
+                self.config = replace(self.config, underreported_ward=ward)
         self.rng = np.random.default_rng(seed)
         self.zone_ids = sorted(self.city_state.get_zone_ids())
         self.neighbors = self._build_neighbor_map()
@@ -66,12 +73,11 @@ class SpatialDengueEnv:
         self.action_history: Dict[str, List[str]] = {}
         self.reset(seed=seed)
 
-    def _build_neighbor_map(self) -> Dict[str, List[str]]:
-        adj: Dict[str, List[str]] = {z: [] for z in self.zone_ids}
-        for u, v in self.city_state.mobility_graph.edges():
-            if u in adj and v in adj:
-                adj[u].append(v)
-                adj[v].append(u)
+    def _build_neighbor_map(self) -> Dict[str, List[Tuple[str, float]]]:
+        adj: Dict[str, List[Tuple[str, float]]] = {z: [] for z in self.zone_ids}
+        for origin, destination, flux in self.city_state.mobility_graph.edges(data="weight"):
+            if origin != destination and origin in adj and destination in adj and flux > 0:
+                adj[destination].append((origin, flux))
         return adj
 
     def _zone_population(self, z: str) -> float:
@@ -124,12 +130,14 @@ class SpatialDengueEnv:
 
         if action_name == "allocate_extra_tests":
             s["kits"] = min(80.0, s["kits"] + 22.0)
-            if s["uncertainty"] >= 0.45 or z == self.config.underreported_ward:
+            if s["uncertainty"] >= 0.45 or (z == self.config.underreported_ward
+                                          and s["reported_ratio"] < REPORTING_RECOVERY_THRESHOLD):
                 bonus += 4.5
             s["uncertainty"] = max(0.12, s["uncertainty"] - 0.18)
             s["reported_ratio"] = min(0.95, s["reported_ratio"] + 0.14)
         elif action_name == "dispatch_surveillance_team":
-            if s["uncertainty"] >= 0.45 or z == self.config.underreported_ward:
+            if s["uncertainty"] >= 0.45 or (z == self.config.underreported_ward
+                                          and s["reported_ratio"] < REPORTING_RECOVERY_THRESHOLD):
                 bonus += 3.8
             s["uncertainty"] = max(0.10, s["uncertainty"] - 0.15)
             s["reported_ratio"] = min(0.95, s["reported_ratio"] + 0.10)
@@ -172,13 +180,14 @@ class SpatialDengueEnv:
         # Coupled spatial SEIR-vector transition across all 6 wards
         prev_I = {z: self.ward_state[z]["I"] for z in self.zone_ids}
         for z in self.zone_ids:
-            action_idx = int(actions_by_ward.get(z, 6))
+            action_idx = int(actions_by_ward.get(z, MONITOR_ACTION))
             action_name = ACTIONS[action_idx]
+            s = self.ward_state[z]
+            prior_reporting = s["reported_ratio"]
             action_bonus, cost = self._apply_action_effect(z, action_name)
             total_cost += cost
 
-            s = self.ward_state[z]
-            if z == self.config.underreported_ward and action_name in ("allocate_extra_tests", "dispatch_surveillance_team"):
+            if z == self.config.underreported_ward and prior_reporting < REPORTING_RECOVERY_THRESHOLD <= s["reported_ratio"]:
                 underreported_detected += 1
 
             # Update rainfall stochastically with monsoon pattern
@@ -187,7 +196,10 @@ class SpatialDengueEnv:
             s["breteau_index"] = float(np.clip(s["breteau_index"] + vector_growth, 3.0, 65.0))
 
             # Mobility-coupled force of infection
-            nbr_pressure = sum(prev_I[nb] for nb in self.neighbors[z]) / max(1, len(self.neighbors[z]))
+            incoming = self.neighbors[z]
+            total_flux = sum(flux for _, flux in incoming)
+            nbr_pressure = (sum(prev_I[origin] * flux for origin, flux in incoming) / total_flux
+                            if total_flux else 0.0)
             pop = s["S"] + s["E"] + s["I"] + s["R"]
             vector_factor = s["breteau_index"] / 25.0
             eff_beta = self.config.base_transmission * (0.65 + 0.55 * vector_factor)
@@ -208,7 +220,7 @@ class SpatialDengueEnv:
             if s["hospital_load"] >= 0.75:
                 overload_wards += 1
 
-            # Reward infection suppression, early under-reported detection, and balanced coverage
+            # Reward infection suppression, reporting recovery, and a mix of recent interventions.
             infection_term = 2.5 - 1.15 * new_infected
             equity_bonus = 0.8 if len(set(self.action_history[z][-3:])) >= 2 else 0.0
             ward_reward = infection_term + action_bonus + equity_bonus + overload_penalty - 0.50 * cost

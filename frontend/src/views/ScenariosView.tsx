@@ -15,7 +15,7 @@ export function ScenariosView() {
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border">
           <div>
-            <CardTitle className="text-base">Eight stress scenarios</CardTitle>
+            <CardTitle className="text-base">{result.data ? `${result.data.total_scenarios} stress scenarios` : 'Stress scenarios'}</CardTitle>
             <CardDescription>
               Each stress run is compared with a baseline for the same day.
             </CardDescription>
@@ -29,6 +29,7 @@ export function ScenariosView() {
         <CardContent className="pt-4">
           {loading && <p role="status" className="text-control text-muted-foreground">Running stress scenarios…</p>}
           {result.failed && <p role="alert" className="text-control text-[var(--chart-red)]">Could not run the stress scenarios. Run the suite to retry.</p>}
+          {result.data && scenarios.length === 0 && <p className="text-control text-muted-foreground">No scenario results were returned.</p>}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {scenarios.map((s) => (
               <article

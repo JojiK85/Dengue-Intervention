@@ -42,7 +42,7 @@ function reportParagraphs(lines: string[]) {
   })
 }
 
-type ReportState = Pick<DailySimulationState, 'day' | 'sitrep' | 'zones'> & { weather_regime?: string }
+type ReportState = Pick<DailySimulationState, 'day' | 'sitrep' | 'zones' | 'weather_mode'> & { weather_regime?: string }
 
 function WardSurveillance({ state, topology }: { state: ReportState; topology: CityTopology }) {
   return (
@@ -74,6 +74,7 @@ export function DailyReport({ state, topology, isOverride, onOpen, triggerLabel 
   const dialogId = useId()
   const [copyStatus, setCopyStatus] = useState('')
   const day = String(state.day).padStart(2, '0')
+  const weather = isOverride ? state.weather_mode : state.weather_regime
   const [intro, ...sections] = state.sitrep.trim().split(/^### /m)
 
   async function copyReport() {
@@ -124,7 +125,7 @@ export function DailyReport({ state, topology, isOverride, onOpen, triggerLabel 
               <header className="daily-report-heading">
                 <p>Urban Municipal Corporation</p>
                 <h2 id={titleId}>Dengue situation report</h2>
-                <p>Day {day}{state.weather_regime && ` · ${state.weather_regime}`} · {isOverride ? 'Custom simulation' : 'Baseline simulation'}</p>
+                <p>Day {day}{weather && ` · ${weather}`} · {isOverride ? 'Custom simulation' : 'Baseline simulation'}</p>
               </header>
               {reportParagraphs(intro.split('\n').filter((line) => !line.startsWith('# ')))}
               {sections.map((section, index) => {

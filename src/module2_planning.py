@@ -196,11 +196,16 @@ class InterventionPlanner:
             "surveillance", "laboratory_testing", "field_inspection", "public_awareness",
             "mosquito_source_reduction", "spraying", "hospital_preparation", "follow_up_assessment"
         ]
+        needed = goal_state - initial_state
+        relevant = set()
+        for key in reversed(action_order):
+            action = catalog.get(key)
+            if action and action.add_effects & needed and action.is_applicable(action.preconditions, weather):
+                relevant.add(key)
+                needed = (needed - action.add_effects) | (action.preconditions - initial_state)
         for act_key in action_order:
-            if goal_state.issubset(current_state):
-                break
-            action = catalog.get(act_key)
-            if action and action.is_applicable(current_state, weather):
+            if act_key in relevant and catalog[act_key].is_applicable(current_state, weather):
+                action = catalog[act_key]
                 current_state = action.apply(current_state)
                 plan.append(action)
         return plan
@@ -209,25 +214,40 @@ class InterventionPlanner:
         self,
         initial_state: Set[str],
         goals_by_zone: Dict[str, Set[str]],
-        weather: str = "Clear"
+        weather: str | Dict[str, str] = "Clear"
     ) -> List[ActionSchema]:
         full_plan: List[ActionSchema] = []
         for z in self.target_zones:
             zone_goals = goals_by_zone.get(z, set())
-            zone_plan = self.generate_plan_for_zone(z, initial_state, zone_goals, weather)
+            zone_weather = weather if isinstance(weather, str) else weather[z]
+            zone_plan = self.generate_plan_for_zone(z, initial_state, zone_goals, zone_weather)
             full_plan.extend(zone_plan)
         return full_plan
 
-    def analyze_parallel_stages(self, plan: List[ActionSchema], available_teams: int = 4) -> List[Dict[str, Any]]:
+    def analyze_parallel_stages(
+        self, plan: List[ActionSchema], available_teams: int = 4,
+        available_spraying_units: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
         stages: List[List[ActionSchema]] = []
         produced_at: Dict[str, int] = {}
         for action in plan:
             stage = max((produced_at.get(pre, -1) + 1 for pre in action.preconditions), default=0)
-            while stage < len(stages) and sum(a.required_teams for a in stages[stage]) + action.required_teams > available_teams:
+            spray = action.name.startswith("chemical_spraying_")
+            if action.required_teams > available_teams or (spray and available_spraying_units == 0):
+                raise ValueError(f"Insufficient resources to schedule {action.name}.")
+            while stage < len(stages):
+                concurrent = stages[stage]
+                teams_fit = sum(a.required_teams for a in concurrent) + action.required_teams <= available_teams
+                equipment_fits = (not spray or available_spraying_units is None
+                                  or sum(a.name.startswith("chemical_spraying_") for a in concurrent) < available_spraying_units)
+                if teams_fit and equipment_fits:
+                    break
                 stage += 1
             if stage == len(stages):
                 stages.append([])
             stages[stage].append(action)
+            for fact in action.delete_effects:
+                produced_at.pop(fact, None)
             produced_at.update(dict.fromkeys(action.add_effects, stage))
 
         formatted_stages = []
@@ -315,6 +335,7 @@ class OnlineExecutionMonitor:
         execution_trace = []
         replanning_events = []
         active_stages = list(initial_stages)
+        facts = {f"zone_active_{zone}" for zone in self.target_zones}
         stage_idx = 0
 
         while stage_idx < len(active_stages):
@@ -322,13 +343,13 @@ class OnlineExecutionMonitor:
             current_id = current_stage["stage_id"]
 
             if current_id in disruption_map:
-                event = disruption_map[current_id]
+                event = disruption_map.pop(current_id)
                 event_type = event.get("type", "unknown")
                 target_zone = event.get("zone", self.target_zones[0])
                 logger.info(f"Disruption detected at stage {current_id}: {event_type} in {target_zone}")
 
                 replan_action, reason, repaired_stages = self._replan(
-                    event_type, target_zone, active_stages[stage_idx:]
+                    event_type, target_zone, active_stages[stage_idx:], facts
                 )
                 replanning_events.append({
                     "stage_id": current_id, "event_type": event_type,
@@ -336,15 +357,26 @@ class OnlineExecutionMonitor:
                     "remedial_action": replan_action
                 })
                 active_stages = active_stages[:stage_idx] + repaired_stages
+                if stage_idx >= len(active_stages):
+                    break
                 current_stage = active_stages[stage_idx]
 
             executed_actions = []
+            deferred_actions = []
             for act in current_stage["actions"]:
                 act_record = dict(act)
-                act_record["status"] = "COMPLETED"
-                executed_actions.append(act_record)
+                missing = set(act["preconditions"]) - facts
+                if missing:
+                    deferred_actions.append({**act, "status": "DEFERRED", "missing_preconditions": sorted(missing)})
+                else:
+                    act_record["status"] = "COMPLETED"
+                    executed_actions.append(act_record)
+            for act in executed_actions:
+                facts.difference_update(act["delete_effects"])
+                facts.update(act["add_effects"])
 
-            execution_trace.append({"stage_id": current_id, "executed_actions": executed_actions})
+            execution_trace.append({"stage_id": current_stage["stage_id"], "executed_actions": executed_actions,
+                                    "deferred_actions": deferred_actions})
             stage_idx += 1
 
         return {
@@ -358,72 +390,69 @@ class OnlineExecutionMonitor:
         self,
         event_type: str,
         zone: str,
-        remaining_stages: List[Dict[str, Any]]
+        remaining_stages: List[Dict[str, Any]],
+        facts: Set[str],
     ) -> Tuple[str, str, List[Dict[str, Any]]]:
         catalog = self.catalogs.get(zone, {})
 
         if event_type == "surge":
             reason = f"Sudden surge in clinical fever reports in {zone} requires urgent capacity expansion."
-            remedy = f"Inserted emergency hospital preparation and immediate vector spraying for {zone}."
-            new_stage = {
-                "stage_id": remaining_stages[0]["stage_id"],
-                "concurrent_actions_count": 2, "total_teams_required": 1,
-                "total_kits_required": 50, "total_cost_inr": 20500.0,
-                "actions": [catalog["hospital_preparation"].to_dict(), catalog["spraying"].to_dict()]
-            }
-            repaired = [new_stage]
-            for s in remaining_stages:
-                s_copy = dict(s)
-                s_copy["stage_id"] += 1
-                repaired.append(s_copy)
-            return remedy, reason, repaired
+            if not catalog:
+                return "No action taken", reason, remaining_stages
+            candidates = {catalog["laboratory_testing"].name, catalog["hospital_preparation"].name}
+            priority_actions = [
+                action for stage in remaining_stages for action in stage["actions"]
+                if action["name"] in candidates and set(action["preconditions"]).issubset(facts)
+            ]
+            if not priority_actions:
+                return "Retained prerequisite work before capacity expansion.", reason, remaining_stages
+            names = {action["name"] for action in priority_actions}
+            follow_on = [[action for action in stage["actions"] if action["name"] not in names] for stage in remaining_stages]
+            return (f"Prioritized ready case assessment and capacity work for {zone}.", reason,
+                    self._rebuild_stages(remaining_stages[0]["stage_id"], [priority_actions, *follow_on]))
 
         elif event_type == "heavy_rainfall":
-            reason = f"Heavy monsoon rainfall (85mm) washes out chemical insecticides, rendering outdoor fogging ineffective."
-            remedy = f"Suspended outdoor adulticide spraying; redirected teams to indoor source reduction and water drainage clearance."
-            repaired = []
-            for s in remaining_stages:
-                filtered_actions = [act for act in s["actions"] if not act["name"].startswith("chemical_spraying_")]
-                s_copy = dict(s)
-                s_copy["actions"] = filtered_actions
-                s_copy["concurrent_actions_count"] = len(filtered_actions)
-                s_copy["total_teams_required"] = sum(action["required_teams"] for action in filtered_actions)
-                s_copy["total_kits_required"] = sum(action["required_kits"] for action in filtered_actions)
-                s_copy["total_cost_inr"] = sum(action["cost_inr"] for action in filtered_actions)
-                repaired.append(s_copy)
-            return remedy, reason, repaired
+            reason = f"Heavy rainfall in {zone} blocks actions that need dry weather."
+            actions = [[action for action in stage["actions"]
+                        if action["zone"] != zone or action["weather_constraint"] != "Dry"] for stage in remaining_stages]
+            if sum(map(len, actions)) == sum(len(stage["actions"]) for stage in remaining_stages):
+                return "No pending outdoor spraying to suspend.", reason, remaining_stages
+            remedy = "Suspended outdoor actions that require dry weather in the affected ward."
+            return remedy, reason, self._rebuild_stages(remaining_stages[0]["stage_id"], actions)
 
         elif event_type == "team_unavailable":
             reason = f"Inspection team vehicle breakdown in {zone} reduced available workforce."
             remedy = f"Sequentialized parallel inspection tasks across consecutive stages to match available squads."
-            repaired = []
+            actions = []
             for s in remaining_stages:
                 serial = [[action] for action in s["actions"] if action["required_teams"]]
                 parallel = [action for action in s["actions"] if not action["required_teams"]]
                 if parallel:
                     serial.insert(0, parallel)
-                for actions in serial:
-                    repaired.append({"stage_id": remaining_stages[0]["stage_id"] + len(repaired),
-                        "actions": actions, "concurrent_actions_count": len(actions),
-                        "total_teams_required": sum(action["required_teams"] for action in actions),
-                        "total_kits_required": sum(action["required_kits"] for action in actions),
-                        "total_cost_inr": sum(action["cost_inr"] for action in actions)})
-            if not repaired:
-                return remedy, reason, remaining_stages
-            return remedy, reason, repaired
+                actions.extend(serial)
+            return remedy, reason, self._rebuild_stages(remaining_stages[0]["stage_id"], actions)
 
         elif event_type == "weak_efficacy":
-            reason = f"Follow-up larval survey in {zone} shows Breteau index remains elevated (>20)."
-            remedy = f"Escalated intervention: scheduled secondary combined larviciding and public awareness sweep."
-            new_stage = {
-                "stage_id": remaining_stages[-1]["stage_id"] + 1,
-                "concurrent_actions_count": 2, "total_teams_required": 1,
-                "total_kits_required": 0, "total_cost_inr": 9000.0,
-                "actions": [catalog["mosquito_source_reduction"].to_dict(), catalog["public_awareness"].to_dict()]
-            }
-            return remedy, reason, list(remaining_stages) + [new_stage]
+            reason = f"The follow-up observation in {zone} indicates the intervention missed its target."
+            if not catalog:
+                return "No action taken", reason, remaining_stages
+            remedy = f"Scheduled another inspection before repeating source reduction in {zone}."
+            actions = [[catalog[key].to_dict()] for key in ("field_inspection", "mosquito_source_reduction")]
+            return remedy, reason, list(remaining_stages) + self._rebuild_stages(remaining_stages[-1]["stage_id"] + 1, actions)
 
         return "No action taken", "Unknown event type", remaining_stages
+
+    @staticmethod
+    def _rebuild_stages(start: int, groups: List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+        return [
+            {
+                "stage_id": start + index, "actions": actions, "concurrent_actions_count": len(actions),
+                "total_teams_required": sum(action["required_teams"] for action in actions),
+                "total_kits_required": sum(action["required_kits"] for action in actions),
+                "total_cost_inr": sum(action["cost_inr"] for action in actions),
+            }
+            for index, actions in enumerate(group for group in groups if group)
+        ]
 
     def save_replan_log(self, trace_result: Dict[str, Any], filename: str = "planning_replan_log.json") -> Path:
         output_dir = get_outputs_dir() / "logs"

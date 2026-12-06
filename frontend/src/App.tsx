@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Activity, ArrowLeftRight, Bot, BrainCircuit, CalendarClock, House, Moon, RefreshCw, Route, Sun, TrendingUp } from 'lucide-react'
 import { dengueApi } from '@/api/client'
 import { CityRouteSimulation } from '@/components/CityRouteSimulation'
@@ -26,13 +27,28 @@ import { UncertaintyView } from '@/views/UncertaintyView'
 type InspectorTab = 'overview' | SimulationModule
 
 const PANELS: DashboardNavItem<InspectorTab>[] = [
-  { id: 'overview', label: 'Ward overview', subtitle: '', icon: House },
-  { id: 'search-csp', label: 'Search & CSP', subtitle: '', icon: Route },
-  { id: 'planning', label: 'Planning', subtitle: '', icon: CalendarClock },
-  { id: 'uncertainty', label: 'Bayes Net', subtitle: '', icon: BrainCircuit },
-  { id: 'policy', label: 'Learning Policy', subtitle: '', icon: TrendingUp },
-  { id: 'agents', label: 'Field Agents', subtitle: '', icon: Bot },
+  { id: 'overview', label: 'Overview', subtitle: 'Inspect ward alerts, facilities and connections.', icon: House },
+  { id: 'search-csp', label: 'Search & CSP', subtitle: 'Find field routes and distribute available teams, kits, and beds across wards.', icon: Route },
+  { id: 'planning', label: 'Planning', subtitle: 'See which actions can run in parallel, which need earlier work, and what was deferred.', icon: CalendarClock },
+  { id: 'uncertainty', label: 'Bayes Net', subtitle: 'Combine ward observations into risk probabilities and flag possible under-reporting.', icon: BrainCircuit },
+  { id: 'policy', label: 'Learning Policy', subtitle: 'Use a trained policy to suggest a feasible intervention and compare policies on simulated runs.', icon: TrendingUp },
+  { id: 'agents', label: 'Field Agents', subtitle: 'Review field evidence, specialist recommendations, and draft advisories for human review.', icon: Bot },
 ]
+
+function ModuleExperiment({ label, description, children }: { label: string; description: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details className="rounded-control border border-border bg-card" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer px-4 py-3 text-control font-heading">{label}</summary>
+      {open && (
+        <div className="space-y-3 border-t border-border px-4 py-3">
+          <p className="text-caption text-muted-foreground">{description}</p>
+          {children}
+        </div>
+      )}
+    </details>
+  )
+}
 
 function DaySlider({ day, lastDay, onSelect }: { day: number; lastDay: number; onSelect: (day: number) => void }) {
   const [preview, setPreview] = useState(day)
@@ -53,15 +69,16 @@ function DaySlider({ day, lastDay, onSelect }: { day: number; lastDay: number; o
 }
 
 function CommandCenter({ topology, timeline }: { topology: CityTopology; timeline: DailySimulationState[] }) {
-  const [day, setDay] = useState(timeline[13]?.day ?? timeline[0].day)
+  const [selectedDay, setDay] = useState<number>()
   const [ward, setWard] = useState(topology.zones[0].zone_id)
   const [panel, setPanel] = useState<InspectorTab>('overview')
   const [layer, setLayer] = useState<CityMapLayer>('infra')
   const [showInputs, setShowInputs] = useState(false)
-  const [showTools, setShowTools] = useState(false)
   const [appliedRun, setAppliedRun] = useState(true)
   const simulation = useIntegratedSimulation()
   const { config, completed } = simulation
+  const defaultDay = timeline.find((entry) => entry.day === config.data?.defaults.day)
+  const day = selectedDay ?? defaultDay?.day ?? timeline[0].day
   const custom = appliedRun && completed?.result.day === day ? completed.result : undefined
   const loadBaseline = useCallback((signal: AbortSignal) => custom
     ? Promise.resolve(custom)
@@ -77,7 +94,7 @@ function CommandCenter({ topology, timeline }: { topology: CityTopology; timelin
   } : savedDay
   const wardName = topology.zones.find((zone) => zone.zone_id === ward)?.zone_name ?? ward
   const snapshot = map.zones[ward]
-  const toolInputs = custom && completed ? completed.input : config.data?.defaults
+  const missingReports = Object.values(map.zones).filter((zone) => zone.report_missing).length
   const toolKey = `${day}/${ward}/${custom ? simulation.revision : result ? 'baseline' : 'timeline'}`
 
   async function runScenario(input: ScenarioInput) {
@@ -89,7 +106,7 @@ function CommandCenter({ topology, timeline }: { topology: CityTopology; timelin
     }
   }
 
-  const hasTools = panel === 'search-csp' || panel === 'planning' || panel === 'uncertainty'
+  const activePanel = PANELS.find(({ id }) => id === panel)!
 
   return (
     <div className="space-y-4">
@@ -116,21 +133,23 @@ function CommandCenter({ topology, timeline }: { topology: CityTopology; timelin
           <Button size="sm" variant="outline" onClick={() => setAppliedRun(false)}>Restore baseline</Button>
         </div>
       )}
-      <CityRouteSimulation key={`${day}/${custom ? simulation.revision : result ? 'baseline' : 'timeline'}`}
-        topology={topology} state={map} origin={ward} onSelectOrigin={setWard} layer={layer} onLayerChange={setLayer}
-        highlightedZones={panel === 'search-csp' && layer === 'mobility' ? result?.risk_clusters.find((group) => group.includes(ward)) : undefined}
-        inspector={
-          <div className="space-y-3 p-3 sm:p-4">
-            <SelectField label="Selected ward" value={ward} onChange={(event) => setWard(event.target.value)}>
-              {topology.zones.map((zone) => <option key={zone.zone_id} value={zone.zone_id}>{zone.zone_name}</option>)}
-            </SelectField>
-            <DashboardNav items={PANELS} active={panel} label="Ward inspector views" onSelect={(next) => {
-              setPanel(next)
-              setShowTools(false)
-            }} />
-            <section aria-label={PANELS.find(({ id }) => id === panel)?.label} className="space-y-3 border-t border-border pt-3">
-              {panel === 'overview' && snapshot && (
-                <>
+      <DashboardNav items={PANELS} active={panel} label="Dashboard modules" onSelect={setPanel} />
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-panel-title font-emphasis font-heading">{activePanel.label}</h2>
+          <p className="text-caption text-muted-foreground">{activePanel.subtitle}</p>
+        </div>
+        <div className="w-full sm:w-64">
+          <SelectField label="Selected ward" value={ward} onChange={(event) => setWard(event.target.value)}>
+            {topology.zones.map((zone) => <option key={zone.zone_id} value={zone.zone_id}>{zone.zone_name}</option>)}
+          </SelectField>
+        </div>
+      </div>
+      {panel === 'overview' ? (
+        <CityRouteSimulation key={`${day}/${custom ? simulation.revision : result ? 'baseline' : 'timeline'}`}
+          topology={topology} state={map} origin={ward} onSelectOrigin={setWard} layer={layer} onLayerChange={setLayer}
+          inspector={snapshot && (
+            <section aria-label="Ward and city totals" className="space-y-3 p-3 sm:p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-panel-title font-emphasis font-heading">{wardName}</h2>
                     <Badge variant={alertVariant(snapshot.alert_level)}>{snapshot.alert_level}</Badge>
@@ -146,28 +165,42 @@ function CommandCenter({ topology, timeline }: { topology: CityTopology; timelin
                     ['Reported', map.city_summary.total_confirmed_cases], ['Estimated', map.city_summary.total_estimated_true_cases],
                     ['High-risk wards', map.city_summary.high_risk_zones.length],
                   ]} />
-                </>
-              )}
-              {panel !== 'overview' && (result && config.data ? (
-                <SimulationResults module={panel} topology={topology} config={config.data} result={result} ward={ward} />
-              ) : baseline.failed || config.failed ? (
-                <>
-                  <p role="alert" className="text-control">Could not load the model results for this day.</p>
-                  <Button variant="outline" size="sm" onClick={() => { baseline.retry(); if (config.failed) config.retry() }}>Retry results</Button>
-                </>
-              ) : <p role="status" className="text-control text-muted-foreground">Loading model results for day {day}…</p>)}
+                  {missingReports > 0 && <p className="text-caption text-muted-foreground">
+                    Case totals exclude {missingReports} {missingReports === 1 ? 'ward with a missing report' : 'wards with missing reports'}.
+                  </p>}
             </section>
-            {hasTools && <Button variant="outline" size="sm" aria-expanded={showTools} aria-controls="module-tools"
-              onClick={() => setShowTools((value) => !value)}>{showTools ? 'Hide module tools' : 'Open module tools'}</Button>}
-          </div>
-        } />
-      <div id="module-tools" hidden={!showTools}>
-        {showTools && <p className="mb-3 text-caption text-muted-foreground">Module tools start from the selected ward and day. Changes here are separate from the command-center run.</p>}
-        {showTools && panel === 'search-csp' && toolInputs && config.data && <SearchCspView key={toolKey} topology={topology}
-          initialWard={ward} state={map} resources={toolInputs} limits={config.data.limits} />}
-        {showTools && panel === 'planning' && <PlanningCpmView key={toolKey} topology={topology} ward={ward} initialWeather={map.weather_mode} />}
-        {showTools && panel === 'uncertainty' && snapshot && <UncertaintyView key={toolKey} topology={topology} snapshot={snapshot} />}
-      </div>
+          )} />
+      ) : result && config.data ? (
+        <>
+          <Card><CardContent className="p-4 sm:p-5">
+            <SimulationResults key={toolKey + panel} module={panel} topology={topology} config={config.data} result={result} ward={ward} />
+          </CardContent></Card>
+          {panel === 'search-csp' && (
+            <ModuleExperiment key={toolKey + panel} label="Compare road search algorithms"
+              description="Compare paths between two wards. Use Run scenario above to test different resource limits.">
+              <SearchCspView topology={topology} origin={ward} day={day} />
+            </ModuleExperiment>
+          )}
+          {panel === 'planning' && (
+            <ModuleExperiment key={toolKey + panel} label="Test a planning disruption"
+              description="Preview how a disruption changes an example schedule. The current run stays on screen above.">
+              <PlanningCpmView topology={topology} ward={ward} initialWeather={result.ward_weather[ward]} />
+            </ModuleExperiment>
+          )}
+          {panel === 'uncertainty' && (
+            <ModuleExperiment key={toolKey + panel} label="Test different ward observations"
+              description="Change the evidence below to see how the risk probabilities respond.">
+              <UncertaintyView topology={topology} snapshots={map.zones} initialWard={ward} limits={config.data.limits}
+                posteriors={result.posteriors} />
+            </ModuleExperiment>
+          )}
+        </>
+      ) : baseline.failed || config.failed ? (
+        <Card><CardContent className="space-y-3 p-4">
+          <p role="alert" className="text-control">Could not load the model results for this day.</p>
+          <Button variant="outline" size="sm" onClick={() => { baseline.retry(); if (config.failed) config.retry() }}>Retry results</Button>
+        </CardContent></Card>
+      ) : <p role="status" className="text-control text-muted-foreground">Loading model results for day {day}…</p>}
     </div>
   )
 }

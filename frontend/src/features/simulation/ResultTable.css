@@ -12,6 +12,10 @@
   display: none;
 }
 
+.result-table table[aria-label="Road search results"] thead th:first-child {
+  white-space: nowrap;
+}
+
 @media screen {
   @container (width < 34rem) {
     .result-table-wide :is(table, tbody) {

@@ -10,6 +10,7 @@ export interface ZoneDemographic {
   vulnerability_tier: string
   clinic_access_ratio: number
   underreporting_factor: number
+  mobility_influx?: number | null
   initial_cases: number
   initial_breteau: number
   hospital_bed_capacity: number
@@ -192,6 +193,7 @@ export interface ReplanTrace {
   final_execution_trace: Array<{
     stage_id: number
     executed_actions: Array<PlanningStageAction & { status: string }>
+    deferred_actions?: Array<PlanningStageAction & { status: string; missing_preconditions: string[] }>
   }>
 }
 

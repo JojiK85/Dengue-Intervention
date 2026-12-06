@@ -10,7 +10,7 @@ Set-Location $RepoRoot
 
 $VenvPython = Join-Path $RepoRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $VenvPython)) {
-    throw "Virtual environment not found at $VenvPython"
+    $VenvPython = (Get-Command python).Source
 }
 
 if ($Dev) {
@@ -28,13 +28,11 @@ if ($Dev) {
         }
     }
 } else {
-    $DistDir = Join-Path $RepoRoot "frontend\dist"
-    if (-not (Test-Path $DistDir)) {
-        Write-Host "Building React production bundle..." -ForegroundColor Yellow
-        Set-Location (Join-Path $RepoRoot "frontend")
-        npm run build
-        Set-Location $RepoRoot
+    Write-Host "Building React production bundle..." -ForegroundColor Yellow
+    npm --prefix ./frontend run build
+    if ($LASTEXITCODE -ne 0) {
+        throw "The React build failed. Run npm --prefix ./frontend ci if dependencies are missing."
     }
-    Write-Host "Launching BMC Dengue EOC Dashboard at http://127.0.0.1:$Port" -ForegroundColor Green
+    Write-Host "Launching Dengue EOC Dashboard at http://127.0.0.1:$Port" -ForegroundColor Green
     & $VenvPython -m uvicorn api.server:app --host 127.0.0.1 --port $Port
 }

@@ -90,10 +90,11 @@ export function SimulationForm({
         <form onSubmit={submit}>
           <fieldset disabled={busy} className="grid min-w-0 grid-cols-[minmax(0,1fr)_5rem] items-end gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem_auto]">
             <SelectField label="Scenario preset" className="col-span-full sm:col-span-1" value={preset} onChange={(event) => {
-              const next = event.target.value
-              setPreset(next)
-              setInput(next === 'Daily baseline' ? { ...config.defaults, day, ward } : { ...config.defaults, ...config.presets[next] })
-              setReportMissing(false)
+              const name = event.target.value
+              const next = name === 'Daily baseline' ? { ...config.defaults, day, ward } : { ...config.defaults, ...config.presets[name] }
+              setPreset(name)
+              setInput(next)
+              setReportMissing(next.observations.report_missing ?? false)
               setRevision((value) => value + 1)
             }}>
               <option value="" disabled>Custom inputs</option>

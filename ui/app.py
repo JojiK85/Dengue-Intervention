@@ -122,17 +122,20 @@ def main() -> None:
 
     try:
         coordinator = get_coordinator()
+        weather_override = {"rainfall_mm": float(rain_override)}
+        resource_override = {"kits": int(available_kits), "teams": int(available_teams), "beds": 80}
         daily_result = coordinator.run_day(
             day=selected_day,
-            weather_override={"rainfall_mm": float(rain_override)},
-            resource_override={"kits": int(available_kits), "teams": int(available_teams), "beds": 80},
+            weather_override=weather_override,
+            resource_override=resource_override,
+            save_artifacts=False,
         )
     except Exception as exc:
         st.error(f"Simulation step failed: {exc}")
         return
 
     if page.startswith("1."):
-        render_overview_page(coordinator, daily_result, ROOT_DIR)
+        render_overview_page(coordinator, daily_result, ROOT_DIR, weather_override, resource_override)
     elif page.startswith("2."):
         render_ai_modules_page(coordinator, daily_result, ROOT_DIR)
     else:

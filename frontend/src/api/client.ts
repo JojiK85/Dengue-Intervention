@@ -3,6 +3,7 @@ import type {
   CspAllocationResult,
   DailySimulationState,
   PlanningReplanResponse,
+  RoutingAction,
   ScenarioRow,
   SearchCompareResponse,
   UncertaintyInferResponse,
@@ -60,12 +61,20 @@ export const dengueApi = {
       body: JSON.stringify(payload),
     }),
 
+  hospitalRoute: (payload: { origin: string; saturated_hospitals: string[] }, signal?: AbortSignal) =>
+    apiRequest<RoutingAction>('/api/search/hospital-route', {
+      method: 'POST',
+      signal,
+      body: JSON.stringify(payload),
+    }),
+
   compareSearch: (payload: {
     origin: string
     destination: string
-    saturated_hospitals: string[]
-    min_beds_required: number
+    saturated_hospitals?: string[]
+    min_beds_required?: number
     day: number
+    include_hospital_diversion?: boolean
   }, signal?: AbortSignal) =>
     apiRequest<SearchCompareResponse>('/api/search/compare', {
       method: 'POST',
@@ -93,8 +102,8 @@ export const dengueApi = {
     target_zones: string[]
     weather: string
     disruption_type?: string | null
-    disruption_stage_id: number
-    disruption_zone: string
+    disruption_stage_id?: number
+    disruption_zone?: string
   }, signal?: AbortSignal) =>
     apiRequest<PlanningReplanResponse>('/api/planning/replan', {
       method: 'POST',
@@ -103,15 +112,18 @@ export const dengueApi = {
     }),
 
   inferUncertainty: (payload: {
+    day: number
     zone_id: string
     rainfall_mm: number
     temperature_c: number
     humidity_pct: number
     breteau_index: number
-    mobility_influx: number
+    mobility_influx?: number
     clinic_access_ratio: number
     daily_reported_cases: number | null
     suspected_cases?: number | null
+    hospital_strain_observed?: boolean
+    field_vector_signal?: boolean
     underreporting_factor: number
   }, signal?: AbortSignal) =>
     apiRequest<UncertaintyInferResponse>('/api/uncertainty/infer', {
