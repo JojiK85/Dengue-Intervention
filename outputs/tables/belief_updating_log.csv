@@ -1,0 +1,6 @@
+evidence_stage,evidence_vars,P_High,P_Moderate,P_Low,confidence_score
+1_Prior_No_Evidence,[],0.2266,0.2724,0.5009,0.056
+2_After_Heavy_Rainfall,['Rainfall'],0.3493,0.3064,0.3443,0.002
+3_After_Larval_Breteau_Spike,"['Rainfall', 'BreteauIndex']",0.4725,0.38,0.1475,0.086
+4_After_Mobility_Commuter_Flux,"['Rainfall', 'BreteauIndex', 'MobilityInflux']",0.7,0.25,0.05,0.321
+5_After_Clinical_Case_Confirmation,"['Rainfall', 'BreteauIndex', 'MobilityInflux', 'ReportedCases']",0.9266,0.0714,0.0021,0.752
