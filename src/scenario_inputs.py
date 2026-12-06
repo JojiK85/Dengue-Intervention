@@ -30,9 +30,9 @@ class WardObservations(BaseModel):
 
 
 class SimulationRequest(BaseModel):
-    day: int = Field(default=14, ge=1, le=SIMULATION_DAYS)
+    day: int = Field(default=1, ge=1, le=SIMULATION_DAYS)
     ward: str = "ZONE_NORTH"
-    kits: int = Field(default=350, ge=0, le=10000)
+    kits: int = Field(default=1900, ge=0, le=10000)
     teams: int = Field(default=5, ge=0, le=100)
     beds: int = Field(default=80, ge=0, le=10000)
     vehicles: int = Field(default=5, ge=0, le=100)
@@ -41,9 +41,9 @@ class SimulationRequest(BaseModel):
     observations: WardObservations = Field(default_factory=WardObservations)
     citywide_rainfall_mm: float | None = Field(default=None, ge=0, le=500)
     unavailable_hospital: str | None = None
-    policy: Literal["q_learning", "sarsa"] = "q_learning"
+    policy: Literal["q_learning", "sarsa"] | None = None
     report: str = Field(default="", max_length=2000)
-    use_gemini: bool = False
+    use_gemini: bool | None = None
     recent_intervention: str | None = None
 
 
@@ -89,9 +89,19 @@ def input_limits() -> dict[str, dict[str, int]]:
     return limits
 
 
-def run_scenario(request: SimulationRequest, coordinator: AdaptiveDengueCoordinator) -> dict:
+def run_scenario(
+    request: SimulationRequest,
+    coordinator: AdaptiveDengueCoordinator,
+    *,
+    refine_advisories: bool = True,
+) -> dict:
     if request.unavailable_hospital:
         coordinator.city_state.infra_graph.nodes[request.unavailable_hospital]["available_beds"] = 0
+    use_gemini = (
+        bool(coordinator.multi_agent_coordinator._load_gemini_api_key())
+        if request.use_gemini is None
+        else request.use_gemini
+    )
     return coordinator.run_day(
         request.day,
         weather_override={"rainfall_mm": request.citywide_rainfall_mm} if request.citywide_rainfall_mm is not None else None,
@@ -100,6 +110,7 @@ def run_scenario(request: SimulationRequest, coordinator: AdaptiveDengueCoordina
         raw_reports=[request.report.strip()] if request.report.strip() else None,
         ward_overrides={request.ward: request.observations.model_dump(exclude_unset=True, exclude_none=True)},
         recent_interventions={request.ward: request.recent_intervention} if request.recent_intervention else None,
-        use_gemini=request.use_gemini,
+        use_gemini=use_gemini,
+        refine_advisories=refine_advisories,
         save_artifacts=False,
     )

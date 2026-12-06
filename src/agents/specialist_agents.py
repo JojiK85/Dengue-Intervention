@@ -79,9 +79,17 @@ class FieldWorkerAgent:
 
     def evaluate(self, snap: ZoneSnapshot, reports: List[ParsedFieldReport]) -> AgentRecommendation:
         ward_reports = [r for r in reports if r.ward_id == snap.zone_id]
-        if any(r.needs_verification for r in ward_reports) or snap.confidence_score < 0.60:
+        unverified_count = sum(r.needs_verification for r in ward_reports)
+        low_confidence = snap.confidence_score < 0.60
+        if unverified_count or low_confidence:
             priority, action = "HIGH", "dispatch_surveillance_team"
-            rationale = "Unverified report or low surveillance confidence requires field verification."
+            reasons = []
+            if unverified_count:
+                reasons.append(f"{unverified_count} unverified field report(s)")
+            if low_confidence:
+                reasons.append(f"low surveillance confidence ({snap.confidence_score:.0%} < 60%)")
+            verb = "require" if unverified_count and (low_confidence or unverified_count > 1) else "requires"
+            rationale = f"{' and '.join(reasons).capitalize()} {verb} field verification."
         elif ward_reports:
             priority, action = "MEDIUM", "inspect_breeding_sites"
             rationale = f"{len(ward_reports)} field report(s) note local mosquito/fever signals."

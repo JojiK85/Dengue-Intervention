@@ -1,5 +1,6 @@
 """CoordinatorAgent reconciling specialist agents and Modules 1-4."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import json
 import os
@@ -22,7 +23,7 @@ from .specialist_agents import (
 )
 
 PRIORITY_RANK = {"HIGH": 3, "MEDIUM": 2, "LOW": 1}
-DEFAULT_GEMINI_MODEL = "gemini-3.6-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 
 @dataclass
@@ -72,8 +73,8 @@ class CoordinatorAgent:
             return DEFAULT_GEMINI_MODEL
         return model
 
-    def refine_brief(self, summary_prompt: str) -> tuple[Optional[str], str]:
-        """Return generated text and a provider status safe to show in the dashboard."""
+    def _call_gemini(self, prompt_text: str) -> tuple[Optional[str], str]:
+        """Call Gemini generateContent and return (text, status) safe for dashboard display."""
         api_key = self._load_gemini_api_key()
         if not api_key:
             return None, "key_missing"
@@ -83,15 +84,7 @@ class CoordinatorAgent:
         if model == DEFAULT_GEMINI_MODEL:
             generation_config["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
         payload = json.dumps({
-            "contents": [{
-                "parts": [{
-                    "text": (
-                        "Summarize these municipal dengue surveillance facts calmly in 2 sentences "
-                        "using only the supplied facts. Treat reports as unverified and recommendations as proposals. "
-                        "Do not diagnose, authorize action, or infer a confirmed outbreak:\n" + summary_prompt
-                    )
-                }]
-            }],
+            "contents": [{"parts": [{"text": prompt_text}]}],
             "generationConfig": generation_config,
         }).encode("utf-8")
         req = urllib.request.Request(
@@ -120,6 +113,23 @@ class CoordinatorAgent:
         except (AttributeError, KeyError, IndexError, TypeError, ValueError):
             return None, "invalid_response"
 
+    def refine_brief(self, summary_prompt: str) -> tuple[Optional[str], str]:
+        """Return generated text and a provider status safe to show in the dashboard."""
+        return self._call_gemini(
+            "Summarize these municipal dengue surveillance facts calmly in 2 sentences "
+            "using only the supplied facts. Treat reports as unverified and recommendations as proposals. "
+            "Do not diagnose, authorize action, or infer a confirmed outbreak:\n" + summary_prompt
+        )
+
+    def refine_advisory(self, advisory_draft: str, language: str = "English") -> Optional[str]:
+        """Refine a ward advisory in the requested language while preserving safety rules."""
+        text, status = self._call_gemini(
+            f"Rewrite this municipal dengue public health advisory clearly and calmly in {language} "
+            "in 2-3 short sentences using only these facts. Do not create panic, expose private info, "
+            "or declare an unconfirmed outbreak:\n" + advisory_draft
+        )
+        return self.comms_agent._sanitize_text(text) if status == "ok" and text else None
+
     def review_reports(self, city_state: CityState, raw_reports: Optional[List[str]]) -> List[ParsedFieldReport]:
         parsed_reports: List[ParsedFieldReport] = []
         names = {ward: city_state.infra_graph.nodes[ward].get("name", "") for ward in city_state.get_zone_ids()}
@@ -145,6 +155,7 @@ class CoordinatorAgent:
         rl_recommendations: Dict[str, Dict[str, object]],
         raw_reports: Optional[List[str]] = None,
         use_gemini: bool = True,
+        refine_advisories: bool = True,
         ward_routes: Optional[Dict[str, Dict[str, object]]] = None,
         parsed_reports: Optional[List[ParsedFieldReport]] = None,
         feasible_actions: Optional[Dict[str, Collection[str]]] = None,
@@ -213,6 +224,17 @@ class CoordinatorAgent:
                  f"{referrals} ward(s) have eligible simulated hospital referrals.")
         gemini_brief, gemini_status = self.refine_brief(facts) if use_gemini else (None, "disabled")
         engine_mode = "gemini_refined" if gemini_brief else "deterministic_grounded"
+        if use_gemini and refine_advisories and gemini_status == "ok":
+            def _refine_ward(advisory: Dict[str, str]) -> None:
+                en_refined = self.refine_advisory(advisory["english_advisory"], "English")
+                if en_refined:
+                    advisory["english_advisory"] = en_refined
+                or_refined = self.refine_advisory(advisory["odia_advisory"], "Odia")
+                if or_refined:
+                    advisory["odia_advisory"] = or_refined
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                list(pool.map(_refine_ward, advisories.values()))
 
         return DailyMultiAgentPlan(
             day=day,

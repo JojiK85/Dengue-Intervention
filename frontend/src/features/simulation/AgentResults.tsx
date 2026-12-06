@@ -3,11 +3,22 @@ import { dengueApi } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { SelectField } from '@/components/ui/select'
+import type { CityTopology } from '@/types/dengue'
 import type { GeminiCheck, SimulationConfig, SimulationRun } from '@/types/simulation'
 import { percent, providerStatus, readable } from './display'
 import { ResultTable } from './ResultTable'
 
-export function AgentResults({ result, config, ward }: { result: SimulationRun; config: SimulationConfig; ward: string }) {
+export function AgentResults({
+  result, config, topology, ward, onSelectWard, onToggleGemini, geminiBusy,
+}: {
+  result: SimulationRun
+  config: SimulationConfig
+  topology: CityTopology
+  ward: string
+  onSelectWard?: (ward: string) => void
+  onToggleGemini?: (useGemini: boolean) => void
+  geminiBusy?: boolean
+}) {
   const [check, setCheck] = useState<GeminiCheck>()
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
@@ -48,7 +59,7 @@ export function AgentResults({ result, config, ward }: { result: SimulationRun; 
             {checking ? 'Checking Gemini…' : 'Check Gemini'}
           </Button>
         </div>
-        {!keyConfigured && <p className="text-caption text-muted-foreground">Set <code>GEMINI_API_KEY</code> in the project’s <code>.env</code> file, then check again.</p>}
+        {!keyConfigured && <p className="text-caption text-muted-foreground">Set <code>GEMINI_API_KEY</code> in <code>.env</code>, your deployment environment (Render/Vercel), or your run command, then check again.</p>}
         {error && <p role="alert" className="text-caption text-[var(--chart-red)]">{error}</p>}
         {check && (
           <div role="status" className="space-y-1 text-caption">
@@ -59,21 +70,46 @@ export function AgentResults({ result, config, ward }: { result: SimulationRun; 
       </section>
 
       <section className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-control font-emphasis font-heading">Executive brief</h3>
-          <Badge variant="secondary">{result.multi_agent_mode === 'gemini_refined' ? 'Gemini' : 'Rule-based'}</Badge>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-control font-emphasis font-heading">Executive brief</h3>
+            <Badge variant="secondary">{result.multi_agent_mode === 'gemini_refined' ? 'Gemini' : 'Rule-based'}</Badge>
+          </div>
+          {onToggleGemini && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={geminiBusy || (result.multi_agent_mode !== 'gemini_refined' && !keyConfigured)}
+              onClick={() => onToggleGemini(result.multi_agent_mode !== 'gemini_refined')}
+            >
+              {geminiBusy
+                ? 'Updating brief…'
+                : result.multi_agent_mode === 'gemini_refined'
+                  ? 'Switch to Rule-based'
+                  : 'Switch to Gemini'}
+            </Button>
+          )}
         </div>
         <p className="whitespace-pre-wrap wrap-anywhere text-control">{result.multi_agent_brief}</p>
         <p className="text-caption text-muted-foreground">{providerStatus(result.gemini_status)}</p>
       </section>
 
-      {decision && (
-        <section className="space-y-2">
-          <h3 className="text-control font-emphasis font-heading">Coordinator proposal</h3>
-          <p className="text-control font-heading">{readable(decision.selected_action)} · {readable(decision.lead_agent)}</p>
-          <p className="text-control text-muted-foreground">{decision.rationale}</p>
-        </section>
-      )}
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          {decision ? (
+            <div className="space-y-1">
+              <h3 className="text-control font-emphasis font-heading">Coordinator proposal</h3>
+              <p className="text-control font-heading">{readable(decision.selected_action)} · {readable(decision.lead_agent)}</p>
+              <p className="text-control text-muted-foreground">{decision.rationale}</p>
+            </div>
+          ) : <div />}
+          <div className="w-full sm:w-64">
+            <SelectField label="Selected ward" value={ward} onChange={(event) => onSelectWard?.(event.target.value)}>
+              {topology.zones.map((zone) => <option key={zone.zone_id} value={zone.zone_id}>{zone.zone_name}</option>)}
+            </SelectField>
+          </div>
+        </div>
+      </section>
       <ResultTable label="Specialist recommendations" columns={['Agent', 'Priority', 'Recommendation', 'Evidence']}
         rows={recommendations.map((entry) => ({
           id: entry.agent,

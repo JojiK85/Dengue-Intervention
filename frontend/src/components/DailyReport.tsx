@@ -7,7 +7,7 @@ import { ResultTable } from '@/features/simulation/ResultTable'
 import type { CityTopology, DailySimulationState } from '@/types/dengue'
 import './DailyReport.css'
 
-function inlineText(line: string): ReactNode[] {
+export function inlineText(line: string): ReactNode[] {
   return line.split(/(\*\*[^*]+\*\*|`[^`]*`|\*[^*]+\*)/g).map((part, index) => {
     if (part.startsWith('**')) return <strong key={index}>{part.slice(2, -2)}</strong>
     if (part.startsWith('*')) return <em key={index}>{part.slice(1, -1)}</em>
@@ -16,7 +16,7 @@ function inlineText(line: string): ReactNode[] {
   })
 }
 
-function reportParagraphs(lines: string[]) {
+export function reportParagraphs(lines: string[]) {
   const blocks: { kind: 'heading' | 'paragraph' | 'list'; lines: string[] }[] = []
   for (const rawLine of lines) {
     const line = rawLine.trim()

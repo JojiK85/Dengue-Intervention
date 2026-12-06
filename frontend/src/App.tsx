@@ -13,7 +13,7 @@ import { SelectField } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { Readings } from '@/features/simulation/ResultTable'
-import { SimulationResults, type SimulationModule } from '@/features/simulation/SimulationResults'
+import { FieldDispatchPanel, PlanningActionGuide, SimulationResults, type SimulationModule } from '@/features/simulation/SimulationResults'
 import { useIntegratedSimulation } from '@/hooks/useIntegratedSimulation'
 import { useModuleResult } from '@/hooks/useModuleResult'
 import type { CityTopology, DailySimulationState } from '@/types/dengue'
@@ -68,21 +68,55 @@ function DaySlider({ day, lastDay, onSelect }: { day: number; lastDay: number; o
   )
 }
 
+function initialPanelFromHash(): InspectorTab {
+  const hash = window.location.hash.replace(/^#/, '') as InspectorTab
+  return PANELS.some((item) => item.id === hash) ? hash : 'overview'
+}
+
+function initialDayFromStorage(lastDay: number): number | undefined {
+  try {
+    const saved = Number(window.localStorage.getItem('dengue_selected_day'))
+    return Number.isInteger(saved) && saved >= 1 && saved <= lastDay ? saved : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function CommandCenter({ topology, timeline }: { topology: CityTopology; timeline: DailySimulationState[] }) {
-  const [selectedDay, setDay] = useState<number>()
+  const [selectedDay, setSelectedDay] = useState<number | undefined>(() => initialDayFromStorage(timeline.length))
+  const setDay = useCallback((nextDay: number) => {
+    setSelectedDay(nextDay)
+    try {
+      window.localStorage.setItem('dengue_selected_day', String(nextDay))
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
   const [ward, setWard] = useState(topology.zones[0].zone_id)
-  const [panel, setPanel] = useState<InspectorTab>('overview')
+  const [selectedFacilityId, setSelectedFacilityId] = useState<string | undefined>()
+  const [panel, setPanelState] = useState<InspectorTab>(initialPanelFromHash)
+  const setPanel = useCallback((next: InspectorTab) => {
+    setPanelState(next)
+    const targetUrl = next === 'overview'
+      ? `${window.location.pathname}${window.location.search}`
+      : `#${next}`
+    window.history.replaceState(null, '', targetUrl)
+  }, [])
   const [layer, setLayer] = useState<CityMapLayer>('infra')
   const [showInputs, setShowInputs] = useState(false)
   const [appliedRun, setAppliedRun] = useState(true)
+  const [geminiMode, setGeminiMode] = useState<boolean | undefined>()
   const simulation = useIntegratedSimulation()
   const { config, completed } = simulation
   const defaultDay = timeline.find((entry) => entry.day === config.data?.defaults.day)
   const day = selectedDay ?? defaultDay?.day ?? timeline[0].day
+  useEffect(() => {
+    setSelectedFacilityId(undefined)
+  }, [ward, day, panel])
   const custom = appliedRun && completed?.result.day === day ? completed.result : undefined
   const loadBaseline = useCallback((signal: AbortSignal) => custom
     ? Promise.resolve(custom)
-    : dengueApi.runSimulation({ day }, signal), [custom, day])
+    : dengueApi.runSimulation({ day, ...(geminiMode !== undefined ? { use_gemini: geminiMode } : {}) }, signal), [custom, day, geminiMode])
   const baseline = useModuleResult(loadBaseline)
   const result = custom ?? baseline.data
   const savedDay = timeline.find((entry) => entry.day === day) ?? timeline[0]
@@ -95,6 +129,28 @@ function CommandCenter({ topology, timeline }: { topology: CityTopology; timelin
   const wardName = topology.zones.find((zone) => zone.zone_id === ward)?.zone_name ?? ward
   const snapshot = map.zones[ward]
   const missingReports = Object.values(map.zones).filter((zone) => zone.report_missing).length
+  const selectedFacility = selectedFacilityId ? topology.facilities.find((f) => f.facility_id === selectedFacilityId) : undefined
+  const facilityHospital = selectedFacility ? map.hospitals.find((h) => h.facility_id === selectedFacility.facility_id) : undefined
+  const sumAlloc = (key: 'kits' | 'teams' | 'beds' | 'spraying_units') =>
+    Object.values(result?.allocations ?? {}).reduce((acc, item) => acc + (item[key] ?? 0), 0)
+  const sumReq = (key: 'kits' | 'teams' | 'beds' | 'spraying_units') =>
+    Object.values(result?.allocation_requirements ?? {}).reduce((acc, item) => acc + (item[key] ?? 0), 0)
+  const totalFacilityKits = topology.facilities.reduce((acc, f) => acc + f.diagnostic_kits, 0)
+  const totalFacilityTeams = topology.facilities.reduce((acc, f) => acc + f.inspection_teams, 0)
+  const totalFacilitySprayers = topology.facilities.reduce((acc, f) => acc + f.spraying_units, 0)
+  const routedWards = selectedFacility
+    ? map.routing_actions
+      .filter((r) => r.assigned_hospital === selectedFacility.facility_id)
+      .map((r) => topology.zones.find((z) => z.zone_id === r.origin_zone)?.zone_name ?? r.origin_zone)
+    : []
+  const reservedByWard = selectedFacility
+    ? Object.entries(result?.allocations ?? {})
+      .map(([zid, alloc]) => ({
+        name: topology.zones.find((z) => z.zone_id === zid)?.zone_name ?? zid,
+        beds: alloc.hospital_beds?.[selectedFacility.facility_id] ?? 0,
+      }))
+      .filter((entry) => entry.beds > 0)
+    : []
   const toolKey = `${day}/${ward}/${custom ? simulation.revision : result ? 'baseline' : 'timeline'}`
 
   async function runScenario(input: ScenarioInput) {
@@ -139,17 +195,150 @@ function CommandCenter({ topology, timeline }: { topology: CityTopology; timelin
           <h2 className="text-panel-title font-emphasis font-heading">{activePanel.label}</h2>
           <p className="text-caption text-muted-foreground">{activePanel.subtitle}</p>
         </div>
-        <div className="w-full sm:w-64">
-          <SelectField label="Selected ward" value={ward} onChange={(event) => setWard(event.target.value)}>
-            {topology.zones.map((zone) => <option key={zone.zone_id} value={zone.zone_id}>{zone.zone_name}</option>)}
-          </SelectField>
-        </div>
       </div>
       {panel === 'overview' ? (
-        <CityRouteSimulation key={`${day}/${custom ? simulation.revision : result ? 'baseline' : 'timeline'}`}
-          topology={topology} state={map} origin={ward} onSelectOrigin={setWard} layer={layer} onLayerChange={setLayer}
+        <div className="space-y-gutter">
+          <Card aria-label="Module workflow">
+            <CardContent className="p-3 sm:p-4">
+              <div className="mb-2 text-caption font-heading text-muted-foreground">System workflow</div>
+              <div className="flex flex-wrap items-center gap-2 text-caption">
+                {([
+                  ['uncertainty', '1. Bayes Net', 'Risk & confidence'],
+                  ['search-csp', '2. Search & CSP', 'Routes & resources'],
+                  ['planning', '3. Planning', 'CPM schedule'],
+                  ['policy', '4. RL Policy', 'Best ward action'],
+                  ['agents', '5. Field Agents', 'Reconcile & advise'],
+                ] as const).map(([tabId, title, desc], idx) => (
+                  <div key={tabId} className="flex items-center gap-2">
+                    {idx > 0 && <span aria-hidden="true" className="text-muted-foreground">→</span>}
+                    <button
+                      type="button"
+                      onClick={() => setPanel(tabId)}
+                      className="rounded-control border border-border bg-muted/30 px-2.5 py-1.5 text-left transition-colors hover:bg-accent"
+                    >
+                      <span className="font-heading font-emphasis text-foreground">{title}</span>
+                      <span className="ml-1.5 text-muted-foreground">({desc})</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+          <CityRouteSimulation key={`${day}/${custom ? simulation.revision : result ? 'baseline' : 'timeline'}`}
+          topology={topology} state={map} origin={ward}
+          onSelectOrigin={(nextWard) => {
+            setSelectedFacilityId(undefined)
+            setWard(nextWard)
+          }}
+          layer={layer} onLayerChange={setLayer}
+          selectedFacilityId={selectedFacilityId}
+          onSelectFacility={(id) => setSelectedFacilityId((prev) => (prev === id ? undefined : id))}
+          facilityDetails={selectedFacility && (
+            <section aria-label="Facility details" className="space-y-3">
+              <SelectField
+                label="Inspect ward or facility"
+                value={selectedFacility.facility_id}
+                onChange={(event) => {
+                  const next = event.target.value
+                  if (topology.facilities.some((f) => f.facility_id === next)) {
+                    setSelectedFacilityId(next)
+                  } else {
+                    setSelectedFacilityId(undefined)
+                    setWard(next)
+                  }
+                }}
+              >
+                <optgroup label="Wards">
+                  {topology.zones.map((zone) => <option key={zone.zone_id} value={zone.zone_id}>{zone.zone_name}</option>)}
+                </optgroup>
+                <optgroup label="Hospitals & Facilities">
+                  {topology.facilities.map((facility) => <option key={facility.facility_id} value={facility.facility_id}>{facility.facility_name}</option>)}
+                </optgroup>
+              </SelectField>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-control font-emphasis font-heading">{selectedFacility.facility_name}</h3>
+                  <p className="text-caption text-muted-foreground">
+                    {selectedFacility.facility_type === 'hospital' ? 'Hospital' : selectedFacility.facility_type === 'depot' ? 'Vector Control Depot' : 'PCR Testing Lab'}
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => setSelectedFacilityId(undefined)}>Back to ward</Button>
+              </div>
+              {selectedFacility.facility_type === 'hospital' && (() => {
+                const initialFree = facilityHospital?.initial_available_beds ?? selectedFacility.available_beds
+                const alreadyOccupied = Math.max(0, selectedFacility.total_beds - initialFree)
+                const freeAfterCsp = facilityHospital?.available_beds ?? selectedFacility.available_beds
+                const reserved = facilityHospital?.csp_reserved_beds ?? 0
+                return (
+                  <>
+                    <Readings values={[
+                      ['Already occupied', `${alreadyOccupied} / ${selectedFacility.total_beds}`],
+                      ['CSP reserved', reserved],
+                      ['Free (after CSP)', `${freeAfterCsp} / ${selectedFacility.total_beds}`],
+                      ['Kits in stock', selectedFacility.diagnostic_kits],
+                    ]} />
+                    <p className="text-caption text-muted-foreground">
+                      Reserved by ward: {reservedByWard.length
+                        ? reservedByWard.map((entry) => `${entry.name} (${entry.beds})`).join(', ')
+                        : 'None'}
+                    </p>
+                    <p className="text-caption text-muted-foreground">
+                      Routed wards: {routedWards.length ? routedWards.join(', ') : 'None'}
+                    </p>
+                  </>
+                )
+              })()}
+              {selectedFacility.facility_type === 'depot' && (
+                <>
+                  <Readings values={[
+                    ['Depot kits', selectedFacility.diagnostic_kits],
+                    ['Teams', selectedFacility.inspection_teams],
+                    ['Sprayers', selectedFacility.spraying_units],
+                  ]} />
+                  {result && (
+                    <div className="space-y-1.5 rounded-control bg-muted/40 p-3 text-caption">
+                      <div className="font-heading text-foreground">Citywide CSP (Allocated / Required · Remaining)</div>
+                      <p>Kits: <strong>{sumAlloc('kits')}</strong> / {sumReq('kits')} · <strong>{Math.max(0, totalFacilityKits - sumAlloc('kits'))}</strong> left of {totalFacilityKits}</p>
+                      <p>Teams: <strong>{sumAlloc('teams')}</strong> / {sumReq('teams')} · <strong>{Math.max(0, totalFacilityTeams - sumAlloc('teams'))}</strong> left of {totalFacilityTeams}</p>
+                      <p>Sprayers: <strong>{sumAlloc('spraying_units')}</strong> / {sumReq('spraying_units')} · <strong>{Math.max(0, totalFacilitySprayers - sumAlloc('spraying_units'))}</strong> left of {totalFacilitySprayers}</p>
+                      <p>Surge beds: <strong>{sumAlloc('beds')}</strong> / {sumReq('beds')}</p>
+                    </div>
+                  )}
+                </>
+              )}
+              {selectedFacility.facility_type === 'testing_lab' && (
+                <Readings values={[
+                  ['Kits in stock', selectedFacility.diagnostic_kits],
+                  ...(result ? [
+                    ['Kits allocated', `${sumAlloc('kits')} / ${sumReq('kits')}`] as [string, string | number],
+                    ['City kits left', Math.max(0, totalFacilityKits - sumAlloc('kits'))] as [string, string | number],
+                  ] : []),
+                ]} />
+              )}
+            </section>
+          )}
           inspector={snapshot && (
             <section aria-label="Ward and city totals" className="space-y-3 p-3 sm:p-4">
+                  <SelectField
+                    label="Inspect ward or facility"
+                    value={ward}
+                    onChange={(event) => {
+                      const next = event.target.value
+                      if (topology.facilities.some((f) => f.facility_id === next)) {
+                        setSelectedFacilityId(next)
+                      } else {
+                        setSelectedFacilityId(undefined)
+                        setWard(next)
+                      }
+                    }}
+                  >
+                    <optgroup label="Wards">
+                      {topology.zones.map((zone) => <option key={zone.zone_id} value={zone.zone_id}>{zone.zone_name}</option>)}
+                    </optgroup>
+                    <optgroup label="Hospitals & Facilities">
+                      {topology.facilities.map((facility) => <option key={facility.facility_id} value={facility.facility_id}>{facility.facility_name}</option>)}
+                    </optgroup>
+                  </SelectField>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-panel-title font-emphasis font-heading">{wardName}</h2>
                     <Badge variant={alertVariant(snapshot.alert_level)}>{snapshot.alert_level}</Badge>
@@ -170,16 +359,52 @@ function CommandCenter({ topology, timeline }: { topology: CityTopology; timelin
                   </p>}
             </section>
           )} />
+        </div>
       ) : result && config.data ? (
         <>
+          {panel === 'planning' && (
+            <Card>
+              <CardContent className="p-4 sm:p-5">
+                <PlanningActionGuide />
+              </CardContent>
+            </Card>
+          )}
           <Card><CardContent className="p-4 sm:p-5">
-            <SimulationResults key={toolKey + panel} module={panel} topology={topology} config={config.data} result={result} ward={ward} />
+            <SimulationResults
+              key={toolKey + panel}
+              module={panel}
+              topology={topology}
+              config={config.data}
+              result={result}
+              ward={ward}
+              onSelectWard={setWard}
+              onToggleGemini={(useGemini) => {
+                if (custom && completed) {
+                  void simulation.run({ ...completed.input, day, ward, use_gemini: useGemini })
+                } else {
+                  setGeminiMode(useGemini)
+                }
+              }}
+              geminiBusy={custom ? simulation.busy : baseline.loading}
+            />
           </CardContent></Card>
           {panel === 'search-csp' && (
-            <ModuleExperiment key={toolKey + panel} label="Compare road search algorithms"
-              description="Compare paths between two wards. Use Run scenario above to test different resource limits.">
-              <SearchCspView topology={topology} origin={ward} day={day} />
-            </ModuleExperiment>
+            <>
+              <Card>
+                <CardContent className="p-4 sm:p-5">
+                  <FieldDispatchPanel result={result} config={config.data} topology={topology} ward={ward} onSelectWard={setWard} />
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="space-y-3 p-4 sm:p-5">
+                  <div>
+                    <h3 className="text-control font-emphasis font-heading">Compare road search algorithms</h3>
+                    <p className="text-caption text-muted-foreground">Compare paths between two wards. Use Run scenario above to test different resource limits.</p>
+                  </div>
+                  <SearchCspView topology={topology} origin={ward} onSelectOrigin={setWard} day={day} />
+                </CardContent>
+              </Card>
+            </>
           )}
           {panel === 'planning' && (
             <ModuleExperiment key={toolKey + panel} label="Test a planning disruption"

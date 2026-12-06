@@ -20,7 +20,7 @@ class TabularRLAgent:
         gamma: float = 0.92,
         epsilon_start: float = 0.90,
         epsilon_min: float = 0.05,
-        epsilon_decay: float = 0.975,
+        epsilon_decay: float = 0.992,
         seed: int = 42,
     ):
         if algorithm not in ("q_learning", "sarsa"):
@@ -110,8 +110,12 @@ class TabularRLAgent:
 
 def train_agent(
     algorithm: str = "q_learning",
-    episodes: int = 250,
+    episodes: int = 2000,
     seed: int = 42,
+    stop_on_saturation: bool = True,
+    min_episodes: int = 400,
+    window: int = 100,
+    tol: float = 1.5,
 ) -> Tuple[TabularRLAgent, List[float]]:
     env = SpatialDengueEnv(seed=seed)
     agent = TabularRLAgent(algorithm=algorithm, seed=seed)
@@ -144,15 +148,21 @@ def train_agent(
 
         agent.decay_epsilon()
         episode_rewards.append(round(ep_reward, 3))
+        if (stop_on_saturation and episodes >= min_episodes and len(episode_rewards) >= max(min_episodes, 2 * window)
+                and agent.epsilon <= agent.epsilon_min):
+            prev_mean = float(np.mean(episode_rewards[-2 * window:-window]))
+            curr_mean = float(np.mean(episode_rewards[-window:]))
+            if abs(curr_mean - prev_mean) <= tol:
+                break
 
     return agent, episode_rewards
 
 
 def train_q_learning_and_sarsa(
-    episodes: int = 250,
+    episodes: int = 2000,
     output_dir: Optional[Path] = None,
 ) -> Dict[str, object]:
-    """Train both Tabular Q-Learning and SARSA agents and save artifacts."""
+    """Train both Tabular Q-Learning and SARSA agents until convergence and save artifacts."""
     out_dir = output_dir or (Path(__file__).resolve().parents[2] / "outputs" / "tables")
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -162,10 +172,11 @@ def train_q_learning_and_sarsa(
     q_agent.save_q_table(out_dir / "q_learning_table.json")
     sarsa_agent.save_q_table(out_dir / "sarsa_table.json")
 
+    max_len = max(len(q_rewards), len(sarsa_rewards))
     rewards_df = pd.DataFrame({
-        "episode": list(range(1, episodes + 1)),
-        "q_learning_reward": q_rewards,
-        "sarsa_reward": sarsa_rewards,
+        "episode": list(range(1, max_len + 1)),
+        "q_learning_reward": q_rewards + [None] * (max_len - len(q_rewards)),
+        "sarsa_reward": sarsa_rewards + [None] * (max_len - len(sarsa_rewards)),
     })
     rewards_df.to_csv(out_dir / "rl_training_rewards.csv", index=False)
 

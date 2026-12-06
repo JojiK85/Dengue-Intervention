@@ -1,8 +1,7 @@
 import { useCallback, useState } from 'react'
-import { AlertTriangle, BrainCircuit, EyeOff } from 'lucide-react'
+import { BrainCircuit, EyeOff } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { dengueApi } from '@/api/client'
-import { SpatialCityMap } from '@/components/SpatialCityMap'
 import { Badge, alertVariant } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,6 +16,20 @@ interface UncertaintyViewProps {
   initialWard: string
   limits: SimulationConfig['limits']
   posteriors?: SimulationRun['posteriors']
+}
+
+const DAG_LABELS: Record<string, string> = {
+  Rainfall: 'Rainfall',
+  Temperature: 'Temperature',
+  Humidity: 'Humidity',
+  BreteauIndex: 'Mosquito Index',
+  MobilityInflux: 'Commuter Travel',
+  HealthcareAccess: 'Clinic Access',
+  TrueRisk: 'True Risk',
+  ReportedCases: 'Reported Cases',
+  SuspectedCases: 'Suspected Cases',
+  FieldVectorSignal: 'Field Signal',
+  HospitalStrain: 'Hospital Strain',
 }
 
 const DAG_POS: Record<string, { x: number; y: number }> = {
@@ -135,6 +148,7 @@ export function UncertaintyView({ topology, snapshots, initialWard, limits, post
                     <XAxis dataKey="state" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} />
                     <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} />
                     <Tooltip
+                      cursor={false}
                       formatter={(v) => [`${v}%`, 'Probability']}
                       contentStyle={{
                         fontSize: 'var(--text-caption)',
@@ -143,7 +157,7 @@ export function UncertaintyView({ topology, snapshots, initialWard, limits, post
                         borderColor: 'var(--border)',
                       }}
                     />
-                    <Bar dataKey="prob" radius={[5, 5, 0, 0]}>
+                    <Bar dataKey="prob" radius={[5, 5, 0, 0]} activeBar={{ fillOpacity: 0.85, stroke: 'var(--foreground)', strokeWidth: 1.5 }}>
                       {posteriorData.map((entry) => (
                         <Cell key={entry.state} fill={entry.fill} />
                       ))}
@@ -152,7 +166,12 @@ export function UncertaintyView({ topology, snapshots, initialWard, limits, post
                 </ResponsiveContainer>
               </div>
               {res && (
-                <div className="grid gap-2 sm:grid-cols-3">
+                <div className="space-y-2">
+                  <p className="text-caption text-muted-foreground">
+                    <strong>Shannon Confidence C(X):</strong> how certain the Bayes Net is (100% = clear winner, lower = split probabilities).{' '}
+                    <strong>True Burden Estimate:</strong> confirmed cases scaled by the ward&apos;s under-reporting factor.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-3">
                   <div className="rounded-lg border border-border p-3">
                     <div className="text-[11px] text-muted-foreground">Inferred Alert Level</div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -178,6 +197,7 @@ export function UncertaintyView({ topology, snapshots, initialWard, limits, post
                     </div>
                   </div>
                 </div>
+              </div>
               )}
             </section>
             <section aria-label="Observed evidence" className="space-y-3 rounded-control border border-border bg-muted/30 p-4">
@@ -269,37 +289,23 @@ export function UncertaintyView({ topology, snapshots, initialWard, limits, post
                 </div>
               </div>
             ) : (
-              <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-                <AlertTriangle className="h-4 w-4" />
-                {reportedCases === null ? 'Confirmed case report is missing.' : 'No under-reporting flag.'}{' '}
-                (Hospital strain high:{' '}
-                {((res.hospital_strain_posterior.High ?? 0) * 100).toFixed(1)}%).
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3 text-control text-foreground">
+                <span className="font-heading font-emphasis">
+                  {reportedCases === null ? 'Confirmed case report is missing' : 'Reporting consistent (no under-reporting flag)'}
+                </span>
+                <span className="tabular-nums text-muted-foreground">
+                  Hospital strain probability: <strong className="text-foreground">{((res.hospital_strain_posterior.High ?? 0) * 100).toFixed(1)}%</strong>
+                </span>
               </div>
             ))}
 
-          <div className="grid items-start gap-4 lg:grid-cols-2">
-            <section className="overflow-hidden rounded-control border border-border" aria-label="Estimated dengue risk by ward">
-              <h3 className="border-b border-border px-4 py-3 text-control font-heading">Ward risk on the city map</h3>
-              <SpatialCityMap
-                topology={topology}
-                selectedZoneId={selectedZone}
-                onSelectZone={handleSelectZonePreset}
-                zones={res?.zone_id === selectedZone ? {
-                  [selectedZone]: {
-                    alert_level: res.alert_level,
-                    risk_score: res.p_high,
-                    underreporting_flag: res.underreporting_detected,
-                  },
-                } : undefined}
-              />
-            </section>
-            {res && (
-              <section aria-label="Bayesian network" className="min-w-0 overflow-hidden rounded-control border border-border bg-muted/20 p-3">
-                <div className="mb-2 flex items-center gap-2 text-xs font-semibold">
-                  <BrainCircuit className="h-4 w-4 text-accent-foreground" />
-                  Causal Bayesian Network DAG (Active Discretized States)
-                </div>
-                <svg viewBox="0 0 580 340" className="w-full h-auto">
+          {res && (
+            <section aria-label="Bayesian network" className="min-w-0 overflow-hidden rounded-control border border-border bg-muted/20 p-4">
+              <div className="mb-3 flex items-center gap-2 text-xs font-semibold">
+                <BrainCircuit className="h-4 w-4 text-accent-foreground" />
+                Bayesian Network DAG
+              </div>
+              <svg viewBox="0 0 580 340" className="mx-auto block w-full max-w-2xl h-auto">
                   <defs>
                     <marker
                       id="dag-arrow"
@@ -362,7 +368,7 @@ export function UncertaintyView({ topology, snapshots, initialWard, limits, post
                             isQuery || isObs ? 'fill-white' : 'fill-foreground'
                           }`}
                         >
-                          {node.id}
+                          {DAG_LABELS[node.id] ?? node.id}
                         </text>
                         <text
                           y={11}
@@ -383,9 +389,8 @@ export function UncertaintyView({ topology, snapshots, initialWard, limits, post
                     )
                   })}
                 </svg>
-              </section>
-            )}
-          </div>
+            </section>
+          )}
         </CardContent>
       </Card>
     </div>

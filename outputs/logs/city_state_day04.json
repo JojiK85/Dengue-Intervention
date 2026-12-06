@@ -7,7 +7,7 @@
     "total_confirmed_cases": 28.0,
     "total_estimated_true_cases": 100.0,
     "total_beds_occupied": 126,
-    "total_diagnostic_kits_remaining": 270,
+    "total_diagnostic_kits_remaining": 317,
     "high_risk_zones": [
       "ZONE_NORTH",
       "ZONE_SOUTH",
@@ -51,7 +51,7 @@
     {
       "origin_zone": "ZONE_SLUM_LAKE",
       "assigned_hospital": "HOSP_CIVIL_CENTRAL",
-      "available_beds": 25,
+      "available_beds": 15,
       "path": [
         "ZONE_SLUM_LAKE",
         "DEPOT_CENTRAL_VECTOR",
@@ -96,11 +96,11 @@
         0,
         1,
         1,
-        0,
+        1,
         0
       ],
-      "action": "allocate_extra_tests",
-      "q_value": 5.982,
+      "action": "monitor_area_further",
+      "q_value": 15.134,
       "recent_intervention": null,
       "policy_state": "trained_state"
     },
@@ -115,7 +115,7 @@
         0
       ],
       "action": "allocate_extra_tests",
-      "q_value": 13.485,
+      "q_value": 8.133,
       "recent_intervention": null,
       "policy_state": "nearest_trained_state"
     },
@@ -126,11 +126,11 @@
         1,
         2,
         1,
-        1,
+        2,
         0
       ],
       "action": "allocate_extra_tests",
-      "q_value": 13.485,
+      "q_value": 17.859,
       "recent_intervention": null,
       "policy_state": "nearest_trained_state"
     },
@@ -141,11 +141,11 @@
         0,
         1,
         1,
-        1,
+        2,
         0
       ],
       "action": "allocate_extra_tests",
-      "q_value": 9.733,
+      "q_value": 16.448,
       "recent_intervention": null,
       "policy_state": "nearest_trained_state"
     },
@@ -160,9 +160,9 @@
         0
       ],
       "action": "allocate_extra_tests",
-      "q_value": 5.982,
+      "q_value": 9.382,
       "recent_intervention": null,
-      "policy_state": "trained_state"
+      "policy_state": "nearest_trained_state"
     },
     "ZONE_SLUM_LAKE": {
       "state": [
@@ -175,47 +175,47 @@
         0
       ],
       "action": "allocate_extra_tests",
-      "q_value": 13.485,
+      "q_value": 8.133,
       "recent_intervention": null,
       "policy_state": "nearest_trained_state"
     }
   },
   "multi_agent_mode": "deterministic_grounded",
-  "multi_agent_brief": "Day 4 Multi-Agent Reconciliation: 6 HIGH-priority ward(s) (ZONE_CENTRAL, ZONE_EAST, ZONE_NORTH, ZONE_SLUM_LAKE, ZONE_SOUTH, ZONE_WEST); 0 field report(s) audited. 0 ward report(s) missing. 0 field report(s) require verification. 0 reviewed report(s) mention mosquito breeding sites. 6 ward(s) have eligible simulated hospital referrals.",
+  "multi_agent_brief": "Day 4 Multi-Agent Reconciliation: 4 HIGH-priority ward(s) (ZONE_NORTH, ZONE_SLUM_LAKE, ZONE_SOUTH, ZONE_WEST); 0 field report(s) audited. 0 ward report(s) missing. 0 field report(s) require verification. 0 reviewed report(s) mention mosquito breeding sites. 6 ward(s) have eligible simulated hospital referrals.",
   "ward_decisions": {
     "ZONE_CENTRAL": {
-      "selected_action": "allocate_extra_tests",
-      "priority": "HIGH",
-      "lead_agent": "LaboratoryAgent",
-      "rationale": "Ward kit stock is low. CSP allocated 15 kits.",
+      "selected_action": "monitor_area_further",
+      "priority": "LOW",
+      "lead_agent": "PublicHealthAgent",
+      "rationale": "Posterior risk 0.01 (confidence 0.67); RL policy recommends 'monitor_area_further' (Q=15.13). Proposal to inspect breeding sites is pending because it is outside the feasible response options.",
       "provenance_tags": [
         "CityState:beds=28/60",
         "CityState:breteau=15.6",
-        "CityState:kits=15",
+        "CityState:kits=19",
         "CityState:rain_mm=29.1",
         "CityState:underreporting=False",
         "Module1:eligible_referral=True",
-        "Module1_CSP:kits_assigned=15",
+        "Module1_CSP:kits_assigned=19",
         "Module2_CPM:ward_critical_tasks=1",
         "Module3:confidence=0.67",
         "Module3:posterior_risk=0.01",
-        "Module4_RL:action=allocate_extra_tests",
+        "Module4_RL:action=monitor_area_further",
         "Module5_Parser:reports=0"
       ]
     },
     "ZONE_EAST": {
       "selected_action": "allocate_extra_tests",
-      "priority": "HIGH",
-      "lead_agent": "LaboratoryAgent",
-      "rationale": "Ward kit stock is low. CSP allocated 15 kits.",
+      "priority": "LOW",
+      "lead_agent": "PublicHealthAgent",
+      "rationale": "Posterior risk 0.07 (confidence 0.28); RL policy recommends 'allocate_extra_tests' (Q=16.45). Proposal to dispatch surveillance team is pending because it is outside the feasible response options.",
       "provenance_tags": [
         "CityState:beds=15/40",
         "CityState:breteau=24.1",
-        "CityState:kits=15",
+        "CityState:kits=23",
         "CityState:rain_mm=29.1",
         "CityState:underreporting=False",
         "Module1:eligible_referral=True",
-        "Module1_CSP:kits_assigned=15",
+        "Module1_CSP:kits_assigned=23",
         "Module2_CPM:ward_critical_tasks=1",
         "Module3:confidence=0.28",
         "Module3:posterior_risk=0.07",
@@ -227,15 +227,15 @@
       "selected_action": "allocate_extra_tests",
       "priority": "HIGH",
       "lead_agent": "PublicHealthAgent",
-      "rationale": "Posterior risk 0.78 (confidence 0.42); RL policy recommends 'allocate_extra_tests' (Q=13.48).",
+      "rationale": "Posterior risk 0.78 (confidence 0.42); RL policy recommends 'allocate_extra_tests' (Q=8.13).",
       "provenance_tags": [
         "CityState:beds=35/45",
         "CityState:breteau=50.0",
-        "CityState:kits=75",
+        "CityState:kits=120",
         "CityState:rain_mm=29.1",
         "CityState:underreporting=True",
         "Module1:eligible_referral=True",
-        "Module1_CSP:kits_assigned=75",
+        "Module1_CSP:kits_assigned=120",
         "Module2_CPM:ward_critical_tasks=6",
         "Module3:confidence=0.42",
         "Module3:posterior_risk=0.78",
@@ -247,15 +247,15 @@
       "selected_action": "allocate_extra_tests",
       "priority": "HIGH",
       "lead_agent": "PublicHealthAgent",
-      "rationale": "Posterior risk 0.71 (confidence 0.40); RL policy recommends 'allocate_extra_tests' (Q=13.48).",
+      "rationale": "Posterior risk 0.71 (confidence 0.40); RL policy recommends 'allocate_extra_tests' (Q=8.13).",
       "provenance_tags": [
         "CityState:beds=16/20",
         "CityState:breteau=55.9",
-        "CityState:kits=75",
+        "CityState:kits=55",
         "CityState:rain_mm=29.1",
         "CityState:underreporting=False",
         "Module1:eligible_referral=True",
-        "Module1_CSP:kits_assigned=75",
+        "Module1_CSP:kits_assigned=55",
         "Module2_CPM:ward_critical_tasks=6",
         "Module3:confidence=0.40",
         "Module3:posterior_risk=0.71",
@@ -267,15 +267,15 @@
       "selected_action": "allocate_extra_tests",
       "priority": "HIGH",
       "lead_agent": "LaboratoryAgent",
-      "rationale": "Possible under-reporting flagged. CSP allocated 75 kits.",
+      "rationale": "Possible under-reporting flagged. CSP allocated 85 kits.",
       "provenance_tags": [
         "CityState:beds=22/30",
         "CityState:breteau=40.9",
-        "CityState:kits=75",
+        "CityState:kits=85",
         "CityState:rain_mm=29.1",
         "CityState:underreporting=True",
         "Module1:eligible_referral=True",
-        "Module1_CSP:kits_assigned=75",
+        "Module1_CSP:kits_assigned=85",
         "Module2_CPM:ward_critical_tasks=7",
         "Module3:confidence=0.07",
         "Module3:posterior_risk=0.42",
@@ -309,7 +309,7 @@
       "ward_id": "ZONE_CENTRAL",
       "english_advisory": "General prevention reminder for Central Commercial Ward: dengue risk remains moderate to low. Continue weekly household water checks. Preventive steps: 1) Empty and scrub coolers, pots, and tyres once a week. 2) Keep overhead tanks tightly covered. 3) Use mosquito nets or repellents. Contact a local clinic for guidance if you feel unwell.",
       "odia_advisory": "\u0b15\u0b47\u0b28\u0b4d\u0b26\u0b4d\u0b30\u0b40\u0b5f \u0b71\u0b3e\u0b30\u0b4d\u0b21\u0b30\u0b47 \u0b21\u0b47\u0b19\u0b4d\u0b17\u0b41 \u0b2a\u0b4d\u0b30\u0b24\u0b3f\u0b30\u0b4b\u0b27 \u0b2a\u0b3e\u0b07\u0b01 \u0b2a\u0b4d\u0b30\u0b24\u0b3f \u0b38\u0b2a\u0b4d\u0b24\u0b3e\u0b39\u0b30\u0b47 \u0b18\u0b30 \u0b1a\u0b3e\u0b30\u0b3f\u0b2a\u0b3e\u0b16\u0b30\u0b47 \u0b1c\u0b2e\u0b3e \u0b2a\u0b3e\u0b23\u0b3f \u0b2f\u0b3e\u0b1e\u0b4d\u0b1a \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b67) \u0b2a\u0b4d\u0b30\u0b24\u0b3f \u0b38\u0b2a\u0b4d\u0b24\u0b3e\u0b39\u0b30\u0b47 \u0b15\u0b41\u0b32\u0b30, \u0b2a\u0b3e\u0b24\u0b4d\u0b30 \u0b13 \u0b1f\u0b3e\u0b5f\u0b3e\u0b30\u0b30\u0b41 \u0b2a\u0b3e\u0b23\u0b3f \u0b16\u0b3e\u0b32\u0b3f \u0b15\u0b30\u0b3f \u0b38\u0b2b\u0b3e \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b68) \u0b2a\u0b3e\u0b23\u0b3f \u0b1f\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b22\u0b3e\u0b19\u0b4d\u0b15\u0b3f \u0b30\u0b16\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b69) \u0b2e\u0b36\u0b3e\u0b30\u0b3f \u0b15\u0b3f\u0b2e\u0b4d\u0b2c\u0b3e \u0b2e\u0b36\u0b3e \u0b18\u0b09\u0b21\u0b3c\u0b3e\u0b07\u0b2c\u0b3e \u0b09\u0b2a\u0b3e\u0b5f \u0b2c\u0b4d\u0b5f\u0b2c\u0b39\u0b3e\u0b30 \u0b15\u0b30\u0b28\u0b4d\u0b24\u0b41\u0964 \u0b05\u0b38\u0b41\u0b38\u0b4d\u0b25 \u0b32\u0b3e\u0b17\u0b3f\u0b32\u0b47 \u0b38\u0b4d\u0b25\u0b3e\u0b28\u0b40\u0b5f \u0b38\u0b4d\u0b71\u0b3e\u0b38\u0b4d\u0b25\u0b4d\u0b5f\u0b15\u0b47\u0b28\u0b4d\u0b26\u0b4d\u0b30\u0b30 \u0b2a\u0b30\u0b3e\u0b2e\u0b30\u0b4d\u0b36 \u0b28\u0b3f\u0b05\u0b28\u0b4d\u0b24\u0b41\u0964",
-      "provenance": "Module3:risk=0.01,conf=0.67;Module5:proposal=allocate_extra_tests"
+      "provenance": "Module3:risk=0.01,conf=0.67;Module5:proposal=monitor_area_further"
     },
     "ZONE_EAST": {
       "ward_id": "ZONE_EAST",
@@ -342,5 +342,5 @@
       "provenance": "Module3:risk=0.00,conf=0.85;Module5:proposal=allocate_extra_tests"
     }
   },
-  "sitrep": "# MUNICIPAL DENGUE SITUATION REPORT (SITREP) - DAY 04\n**Jurisdiction:** Urban Municipal Corporation | **Surveillance Cycle:** Longitudinal 30-Day Simulation\n**Deterministic Decision-Support Engine:** Modules 1-3 (Search & CSP, Classical Planning, Bayesian Uncertainty)\n---\n### 1. Epidemiological Summary\n- **Total Clinically Reported Cases:** 28.0\n- **Estimated True Infection Burden:** 100.0 (accounting for under-reporting multipliers)\n- **Hospital Surge Bed Occupancy:** 126 occupied\n- **Diagnostic Test Kits Remaining:** 270\n- **High-Risk Wards (Alert ORANGE/RED):** ZONE_NORTH, ZONE_SOUTH, ZONE_SLUM_LAKE\n- **Latent Under-Reporting Alerts:** ZONE_NORTH, ZONE_SOUTH\n\n### 2. Algorithmic Decisions & Resource Directives\n- **Module 3 (Bayesian Network):** Exact Variable Elimination inferred true outbreak risks; detected 2 under-reported sectors.\n- **Module 1 (CSP Allocator):** Allocation status: **INFEASIBLE_RELAXED**. Allocations respect fleet, equipment, bed capacity, and travel limits.\n- **Module 2 (Intervention Planning):** Critical path activities governing schedule: `T1_surveillance_ZONE_CENTRAL, T2_surveillance_ZONE_EAST, T3_surveillance_ZONE_NORTH`.\n\n### 3. Public Health Guidance & Preventative Advisories\n**Ward ZONE_NORTH (Alert RED, True Risk 0.78, Confidence 0.42):**\n  - Vector Control Recommendation: Review the intervention plan and current conditions before approval.\n  - Capacity review: Check the current bed and kit allocations before deciding how to respond.\n  - Citizen Advisory: Empty stagnant water coolers and overhead containers within 48 hours.\n**Ward ZONE_SOUTH (Alert ORANGE, True Risk 0.42, Confidence 0.07):**\n  - Vector Control Recommendation: Review the intervention plan and current conditions before approval.\n  - Capacity review: Check the current bed and kit allocations before deciding how to respond.\n  - Citizen Advisory: Empty stagnant water coolers and overhead containers within 48 hours.\n**Ward ZONE_SLUM_LAKE (Alert RED, True Risk 0.71, Confidence 0.40):**\n  - Vector Control Recommendation: Review the intervention plan and current conditions before approval.\n  - Capacity review: Check the current bed and kit allocations before deciding how to respond.\n  - Citizen Advisory: Empty stagnant water coolers and overhead containers within 48 hours.\n\n**SPECIAL SURVEILLANCE DIRECTIVE (Under-Reporting Hotspots):**\n  - Ward ZONE_NORTH exhibits low clinic reporting despite high Breteau larval index. Consider field verification with the local public-health team.\n  - Ward ZONE_SOUTH exhibits low clinic reporting despite high Breteau larval index. Consider field verification with the local public-health team.\n---\n*Report generated deterministically by the Adaptive Dengue Surveillance Coordinator.*\n\n### 4. Policy and agent proposals\n- **Central Commercial Ward:** Allocate extra tests. Policy recommendation: Allocate extra tests. Allocated 15 kits and 0 beds.\n- **Eastern Residential Suburb:** Allocate extra tests. Policy recommendation: Allocate extra tests. Allocated 15 kits and 0 beds.\n- **Northern Dense Settlement:** Allocate extra tests. Policy recommendation: Allocate extra tests. Allocated 75 kits and 15 beds.\n- **Lakefront Informal Settlement:** Allocate extra tests. Policy recommendation: Allocate extra tests. Allocated 75 kits and 15 beds.\n- **Southern Industrial & Peri-Urban:** Allocate extra tests. Policy recommendation: Allocate extra tests. Allocated 75 kits and 8 beds.\n- **Western Institutional / University Area:** Allocate extra tests. Policy recommendation: Allocate extra tests. Allocated 15 kits and 0 beds.\n- **Field review:** 0 report(s) flagged for verification. Proposals require human review."
+  "sitrep": "# MUNICIPAL DENGUE SITUATION REPORT (SITREP) - DAY 04\n**Jurisdiction:** Urban Municipal Corporation | **Surveillance Cycle:** Longitudinal 30-Day Simulation\n**Deterministic Decision-Support Engine:** Modules 1-3 (Search & CSP, Classical Planning, Bayesian Uncertainty)\n---\n### 1. Epidemiological Summary\n- **Total Clinically Reported Cases:** 28.0\n- **Estimated True Infection Burden:** 100.0 (accounting for under-reporting multipliers)\n- **Hospital Surge Bed Occupancy:** 126 occupied\n- **Diagnostic Test Kits Remaining:** 317\n- **High-Risk Wards (Alert ORANGE/RED):** ZONE_NORTH, ZONE_SOUTH, ZONE_SLUM_LAKE\n- **Latent Under-Reporting Alerts:** ZONE_NORTH, ZONE_SOUTH\n\n### 2. Algorithmic Decisions & Resource Directives\n- **Module 3 (Bayesian Network):** Exact Variable Elimination inferred true outbreak risks; detected 2 under-reported sectors.\n- **Module 1 (CSP Allocator):** Allocation status: **INFEASIBLE_RELAXED**. Allocations respect fleet, equipment, bed capacity, and travel limits.\n- **Module 2 (Intervention Planning):** Critical path activities governing schedule: `T1_surveillance_ZONE_CENTRAL, T2_surveillance_ZONE_EAST, T3_surveillance_ZONE_NORTH`.\n\n### 3. Public Health Guidance & Preventative Advisories\n**Ward ZONE_NORTH (Alert RED, True Risk 0.78, Confidence 0.42):**\n  - Vector Control Recommendation: Review the intervention plan and current conditions before approval.\n  - Capacity review: Check the current bed and kit allocations before deciding how to respond.\n  - Citizen Advisory: Empty stagnant water coolers and overhead containers within 48 hours.\n**Ward ZONE_SOUTH (Alert ORANGE, True Risk 0.42, Confidence 0.07):**\n  - Vector Control Recommendation: Review the intervention plan and current conditions before approval.\n  - Capacity review: Check the current bed and kit allocations before deciding how to respond.\n  - Citizen Advisory: Empty stagnant water coolers and overhead containers within 48 hours.\n**Ward ZONE_SLUM_LAKE (Alert RED, True Risk 0.71, Confidence 0.40):**\n  - Vector Control Recommendation: Review the intervention plan and current conditions before approval.\n  - Capacity review: Check the current bed and kit allocations before deciding how to respond.\n  - Citizen Advisory: Empty stagnant water coolers and overhead containers within 48 hours.\n\n**SPECIAL SURVEILLANCE DIRECTIVE (Under-Reporting Hotspots):**\n  - Ward ZONE_NORTH exhibits low clinic reporting despite high Breteau larval index. Consider field verification with the local public-health team.\n  - Ward ZONE_SOUTH exhibits low clinic reporting despite high Breteau larval index. Consider field verification with the local public-health team.\n---\n*Report generated deterministically by the Adaptive Dengue Surveillance Coordinator.*\n\n### 4. Policy and agent proposals\n- **Central Commercial Ward:** Monitor area further. Policy recommendation: Monitor area further. Allocated 19 kits and 0 beds.\n- **Eastern Residential Suburb:** Allocate extra tests. Policy recommendation: Allocate extra tests. Allocated 23 kits and 0 beds.\n- **Northern Dense Settlement:** Allocate extra tests. Policy recommendation: Allocate extra tests. Allocated 120 kits and 15 beds.\n- **Lakefront Informal Settlement:** Allocate extra tests. Policy recommendation: Allocate extra tests. Allocated 55 kits and 15 beds.\n- **Southern Industrial & Peri-Urban:** Allocate extra tests. Policy recommendation: Allocate extra tests. Allocated 85 kits and 8 beds.\n- **Western Institutional / University Area:** Allocate extra tests. Policy recommendation: Allocate extra tests. Allocated 15 kits and 0 beds.\n- **Field review:** 0 report(s) flagged for verification. Proposals require human review."
 }

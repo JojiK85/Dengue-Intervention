@@ -1,4 +1,5 @@
 import json
+import math
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -260,7 +261,7 @@ class DengueResourceAllocator:
         self,
         zone_risks: Optional[Dict[str, str]] = None,
         available_teams: int = 5,
-        total_kits: int = 350,
+        total_kits: Optional[int] = None,
         total_beds: int = 80,
         *,
         vehicles: int = 5,
@@ -270,6 +271,12 @@ class DengueResourceAllocator:
         spraying_zones: Optional[Set[str]] = None,
     ) -> AllocationResult:
         graph = self.city_state.infra_graph
+        if total_kits is None:
+            total_kits = sum(
+                int(data.get("diagnostic_kits", 0))
+                for _, data in graph.nodes(data=True)
+                if data.get("node_type") in {"hospital", "depot", "testing_lab"}
+            )
         risks = {zone: (zone_risks or {}).get(zone, self.city_state.zone_snapshots[zone].alert_level)
                  for zone in self.city_state.get_zone_ids()}
         risk_rank = {"RED": 4, "Critical": 4, "ORANGE": 3, "High": 3, "YELLOW": 2, "Medium": 2}
@@ -282,7 +289,16 @@ class DengueResourceAllocator:
         field_service_zones = field_service_zones or set()
         for zone in zones:
             rank = risk_rank.get(risks[zone], 1)
-            teams, kits, beds = (1, 75, 15) if rank >= 3 else (0, 35, 5) if rank == 2 else (0, 15, 0)
+            teams, beds = (1, 15) if rank >= 3 else (0, 5) if rank == 2 else (0, 0)
+            pop_k = float(graph.nodes[zone].get("population", 50000)) / 1000.0
+            rate = 1.0 if rank >= 3 else 0.5 if rank == 2 else 0.2
+            snap = self.city_state.zone_snapshots.get(zone)
+            caseload = max(
+                float(getattr(snap, "estimated_true_cases", 0.0) or 0.0),
+                float(getattr(snap, "confirmed_cases", 0.0) or 0.0),
+                float(getattr(snap, "suspected_cases", 0) or 0.0),
+            ) if snap is not None else 0.0
+            kits = max(15, round(pop_k * rate), math.ceil(caseload * 1.5))
             demands[zone] = {"teams": int(teams or zone in field_service_zones), "kits": kits, "beds": beds}
 
         depots = {node: int(data.get("inspection_teams", 0))

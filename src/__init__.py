@@ -12,4 +12,3 @@ from .module2_planning import ActionSchema, create_dengue_action_catalog, CPMTas
 from .module3_uncertainty import Factor, BayesNode, DengueBayesianNetwork, VariableElimination, ZoneRiskEstimator, compute_shannon_entropy, compute_confidence_score
 from .coordinator import AdaptiveDengueCoordinator, generate_deterministic_sitrep
 from .scenario_runner import ScenarioRunner
-from .visualizer import generate_all_plots

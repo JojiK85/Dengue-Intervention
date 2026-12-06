@@ -15,26 +15,43 @@ class ScenarioRunner:
     def run_all_scenarios(self, output_dir: Optional[Path] = None) -> pd.DataFrame:
         presets = scenario_presets(self.coordinator.city_state)
 
+        last_pair = {}
+
         def pair(name, baseline_adjustments=None):
             stress = SimulationRequest.model_validate(presets[name])
             baseline = SimulationRequest.model_validate({
-                "day": stress.day, "ward": stress.ward, **(baseline_adjustments or {}),
+                "day": stress.day, "ward": stress.ward, "use_gemini": False, **(baseline_adjustments or {}),
             })
             results = []
-            for request in (baseline, stress):
+            for idx, request in enumerate((baseline, stress)):
                 coordinator = AdaptiveDengueCoordinator(
                     CityState(self.coordinator.city_state.data_dir), rl_agent=self.coordinator.rl_agent,
                 )
-                results.append(run_scenario(request, coordinator))
+                results.append(run_scenario(request, coordinator, refine_advisories=False))
+            last_pair.clear()
+            last_pair.update({
+                "day": stress.day,
+                "ward": stress.ward,
+                "baseline": results[0],
+                "stress": results[1],
+            })
             return stress, *results
 
         rows = []
 
         def record(name, trigger, criterion, checked, before, after):
+            base_res = last_pair.get("baseline", {})
+            stress_res = last_pair.get("stress", {})
             rows.append({
                 "scenario_id": len(rows) + 1, "name": name, "trigger": trigger,
                 "module_response": criterion, "system_status": "PASS" if checked else "REVIEW",
                 "baseline_metric": str(before), "key_metric": str(after),
+                "day": last_pair.get("day"),
+                "ward": last_pair.get("ward"),
+                "baseline_csp_status": base_res.get("csp_status", ""),
+                "stress_csp_status": stress_res.get("csp_status", ""),
+                "stress_brief": stress_res.get("multi_agent_brief", ""),
+                "stress_sitrep": stress_res.get("sitrep", ""),
             })
 
         def ward_risk(result, ward):
@@ -123,7 +140,11 @@ class ScenarioRunner:
         tables, reports = folder / "tables", folder / "reports"
         tables.mkdir(parents=True, exist_ok=True)
         reports.mkdir(parents=True, exist_ok=True)
-        frame.to_csv(tables / "all_scenarios_summary.csv", index=False)
+        summary_cols = [
+            "scenario_id", "name", "trigger", "module_response",
+            "system_status", "baseline_metric", "key_metric",
+        ]
+        frame[summary_cols].to_csv(tables / "all_scenarios_summary.csv", index=False)
         report = ["# Scenario evaluation", "",
                   "| Scenario | Baseline | Stress run | Result | Criteria |", "|---|---|---|---|---|"]
         report.extend(f"| {row['name']} | {row['baseline_metric']} | {row['key_metric']} | "

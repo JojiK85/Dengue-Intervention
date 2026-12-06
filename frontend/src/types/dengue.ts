@@ -79,6 +79,8 @@ export interface HospitalStatus {
   name: string
   total_beds: number
   available_beds: number
+  initial_available_beds?: number
+  csp_reserved_beds?: number
 }
 
 export interface CspAllocationResult {
@@ -238,4 +240,10 @@ export interface ScenarioRow {
   system_status: string
   key_metric: string
   baseline_metric: string
+  day?: number
+  ward?: string
+  baseline_csp_status?: string
+  stress_csp_status?: string
+  stress_brief?: string
+  stress_sitrep?: string
 }

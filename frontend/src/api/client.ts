@@ -104,6 +104,7 @@ export const dengueApi = {
     disruption_type?: string | null
     disruption_stage_id?: number
     disruption_zone?: string
+    disruptions?: Array<{ type: string; stage_id: number; zone: string }>
   }, signal?: AbortSignal) =>
     apiRequest<PlanningReplanResponse>('/api/planning/replan', {
       method: 'POST',

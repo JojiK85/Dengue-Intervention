@@ -112,12 +112,16 @@ def _get_timeline(force_refresh: bool = False) -> List[Dict[str, Any]]:
     return _TIMELINE_CACHE
 
 
+_INPUT_LIMITS = input_limits()
+_SCENARIO_DEFAULTS = SimulationRequest()
+
+
 class SimulateDayRequest(BaseModel):
-    day: int = Field(default=14, ge=1, le=30)
+    day: int = Field(default=_SCENARIO_DEFAULTS.day, ge=1, le=SIMULATION_DAYS)
     rainfall_mm: Optional[float] = Field(default=None, ge=0.0, le=300.0)
     temp_c: Optional[float] = Field(default=None, ge=10.0, le=50.0)
     teams: int = Field(default=5, ge=0, le=20)
-    kits: int = Field(default=350, ge=0, le=2000)
+    kits: int = Field(default=_SCENARIO_DEFAULTS.kits, ge=0, le=_INPUT_LIMITS["kits"]["max"])
     beds: int = Field(default=80, ge=0, le=500)
     saturated_hospitals: List[str] = Field(default_factory=list)
 
@@ -131,12 +135,8 @@ class SearchCompareRequest(HospitalRouteRequest):
     origin: str = "ZONE_SOUTH"
     destination: str = "HOSP_CIVIL_CENTRAL"
     min_beds_required: int = Field(default=REFERRAL_BEDS_REQUIRED, ge=1, le=50)
-    day: int = Field(default=14, ge=1, le=30)
+    day: int = Field(default=_SCENARIO_DEFAULTS.day, ge=1, le=SIMULATION_DAYS)
     include_hospital_diversion: bool = True
-
-
-_INPUT_LIMITS = input_limits()
-_SCENARIO_DEFAULTS = SimulationRequest()
 
 
 class CspAllocateRequest(BaseModel):
@@ -152,12 +152,19 @@ class CspAllocateRequest(BaseModel):
     saturated_hospitals: List[str] = Field(default_factory=list)
 
 
+class PlanningDisruptionItem(BaseModel):
+    type: Literal["surge", "heavy_rainfall", "team_unavailable", "weak_efficacy"]
+    stage_id: int = Field(default=1, ge=1)
+    zone: str
+
+
 class PlanningReplanRequest(BaseModel):
     target_zones: List[str] = Field(default_factory=lambda: ["ZONE_NORTH", "ZONE_SLUM_LAKE"])
     weather: Literal["Clear", "Rain"] = "Clear"
     disruption_type: Literal["surge", "heavy_rainfall", "team_unavailable", "weak_efficacy"] | None = None
     disruption_stage_id: int = Field(default=1, ge=1)
     disruption_zone: str | None = None
+    disruptions: List[PlanningDisruptionItem] = Field(default_factory=list)
 
 
 class UncertaintyInferRequest(BaseModel):
@@ -338,20 +345,22 @@ def run_planning_and_replan(req: PlanningReplanRequest) -> Dict[str, Any]:
     cpm_tasks, critical_path, duration = planner.build_cpm_schedule(plan, stages)
 
     replan_trace = None
-    if req.disruption_type:
-        if req.disruption_zone is not None and req.disruption_zone not in valid_zones:
-            raise HTTPException(status_code=422, detail="Choose a disruption ward from the plan.")
-        if not any(stage["stage_id"] == req.disruption_stage_id for stage in stages):
-            raise HTTPException(status_code=422, detail="Choose an existing plan stage for the disruption.")
+    disruption_items = [item.model_dump() for item in req.disruptions]
+    if req.disruption_type and not disruption_items:
+        disruption_items = [{
+            "stage_id": req.disruption_stage_id,
+            "type": req.disruption_type,
+            "zone": req.disruption_zone or valid_zones[0],
+        }]
+    if disruption_items:
+        valid_stage_ids = {stage["stage_id"] for stage in stages}
+        for item in disruption_items:
+            if item["zone"] not in valid_zones:
+                raise HTTPException(status_code=422, detail="Choose a disruption ward from the plan.")
+            if item["stage_id"] not in valid_stage_ids:
+                raise HTTPException(status_code=422, detail="Choose an existing plan stage for the disruption.")
         monitor = OnlineExecutionMonitor(valid_zones)
-        disruptions = [
-            {
-                "stage_id": req.disruption_stage_id,
-                "type": req.disruption_type,
-                "zone": req.disruption_zone or valid_zones[0],
-            }
-        ]
-        replan_trace = monitor.execute_with_monitoring(stages, disruptions=disruptions)
+        replan_trace = monitor.execute_with_monitoring(stages, disruptions=disruption_items)
 
     return {
         "target_zones": valid_zones,

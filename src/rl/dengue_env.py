@@ -41,7 +41,7 @@ def encode_ward_state(risk: float, breteau: float, hospital_load: float, kits: f
         2 if hospital_load >= .85 else 1 if hospital_load >= .60 else 0,
         0 if kits < 15 else 1 if kits < 40 else 2,
         2 if rainfall >= 40 else 1 if rainfall >= 15 else 0,
-        int(uncertainty >= .45),
+        2 if uncertainty >= .60 else 1 if uncertainty >= .30 else 0,
         ACTIONS.index(recent_action) + 1 if recent_action else 0,
     )
 

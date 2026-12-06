@@ -101,7 +101,7 @@ def test_gemini_check_uses_supported_model_and_request_header(monkeypatch):
     monkeypatch.setenv("GEMINI_MODEL", "gemini-2.0-flash")
 
     def respond(request, timeout):
-        assert request.full_url.endswith("/gemini-3.6-flash:generateContent")
+        assert request.full_url.endswith("/gemini-3.5-flash-lite:generateContent")
         assert "test-key" not in request.full_url
         assert request.get_header("X-goog-api-key") == "test-key"
         assert "Synthetic test data" in request.data.decode()
@@ -110,7 +110,7 @@ def test_gemini_check_uses_supported_model_and_request_header(monkeypatch):
 
     monkeypatch.setattr("urllib.request.urlopen", respond)
     result = dashboard_api.check_gemini()
-    assert result == {"model": "gemini-3.6-flash", "status": "ok", "sample": "Test brief."}
+    assert result == {"model": "gemini-3.5-flash-lite", "status": "ok", "sample": "Test brief."}
 
 
 def test_gemini_quota_returns_safe_status(monkeypatch):

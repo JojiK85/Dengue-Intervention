@@ -13,6 +13,8 @@ interface SpatialCityMapProps {
   hospitals?: HospitalStatus[]
   selectedZoneId?: string
   onSelectZone?: (zoneId: string) => void
+  selectedFacilityId?: string
+  onSelectFacility?: (facilityId: string) => void
   highlightedPath?: string[]
   previousPath?: string[]
   vehicleProgress?: number
@@ -49,26 +51,43 @@ function projectCity({ zones, facilities }: CityTopology) {
     },
   ]))
 
-  const placed = zones.map((zone) => coords[zone.zone_id])
+  // Reserve both ward dot centers and their below-node label centers (y + 38)
+  const avoidZones = zones.flatMap((zone) => {
+    const pt = coords[zone.zone_id]
+    return [pt, { x: pt.x, y: pt.y + 38 }]
+  })
+  const placed: Point[] = [...avoidZones]
+  const labelSide: Record<string, 'left' | 'right'> = {}
+
   for (const facility of facilities) {
     const pt = coords[facility.facility_id]
     const candidates = [
       pt,
-      ...[-1, 1].flatMap((direction) => [
-        { x: pt.x + direction * 48, y: pt.y - 35 },
-        { x: pt.x + direction * 48, y: pt.y + 35 },
+      ...[-1, 1].flatMap((dir) => [
+        { x: pt.x + dir * 64, y: pt.y - 36 },
+        { x: pt.x + dir * 72, y: pt.y },
+        { x: pt.x + dir * 64, y: pt.y + 36 },
+        { x: pt.x + dir * 48, y: pt.y - 54 },
+        { x: pt.x + dir * 48, y: pt.y + 54 },
       ]),
     ]
-    const visible = candidates.filter(({ x, y }) => x >= 48 && x <= WIDTH - 48 && y >= 24 && y <= HEIGHT - 24)
+    const visible = candidates.filter(({ x, y }) => x >= 72 && x <= WIDTH - 96 && y >= 26 && y <= HEIGHT - 28)
     const clearance = (point: Point) => Math.min(...placed.map((other) => Math.hypot(point.x - other.x, point.y - other.y)))
-    const position = visible.find((point) => clearance(point) >= 54)
-      ?? visible.sort((a, b) => clearance(b) - clearance(a))[0]
+    const position = visible.find((point) => clearance(point) >= 64)
+      ?? [...visible].sort((a, b) => clearance(b) - clearance(a))[0]
       ?? pt
     coords[facility.facility_id] = position
     placed.push(position)
+
+    // Pick left vs right text side with maximum clearance from wards & ward labels
+    const leftAnchor = { x: position.x - 52, y: position.y }
+    const rightAnchor = { x: position.x + 52, y: position.y }
+    const leftClear = leftAnchor.x < 12 ? -1 : Math.min(...avoidZones.map((other) => Math.hypot(leftAnchor.x - other.x, leftAnchor.y - other.y)))
+    const rightClear = rightAnchor.x > WIDTH - 12 ? -1 : Math.min(...avoidZones.map((other) => Math.hypot(rightAnchor.x - other.x, rightAnchor.y - other.y)))
+    labelSide[facility.facility_id] = leftClear > rightClear ? 'left' : 'right'
   }
 
-  return coords
+  return { coords, labelSide }
 }
 
 const roadKey = (from: string, to: string) => [from, to].sort().join('/')
@@ -82,6 +101,8 @@ export function SpatialCityMap({
   hospitals,
   selectedZoneId,
   onSelectZone,
+  selectedFacilityId,
+  onSelectFacility,
   highlightedPath = [],
   previousPath = [],
   vehicleProgress,
@@ -90,7 +111,7 @@ export function SpatialCityMap({
   layerMode = 'infra',
 }: SpatialCityMapProps) {
   const markerId = useId()
-  const coords = useMemo(() => projectCity(topology), [topology])
+  const { coords, labelSide } = useMemo(() => projectCity(topology), [topology])
   const roads = useMemo(() => topology.road_edges.flatMap((edge) => {
     const from = coords[edge.source]
     const to = coords[edge.target]
@@ -184,15 +205,32 @@ export function SpatialCityMap({
           const available = hospitals?.find((item) => item.facility_id === facility.facility_id)?.available_beds ?? facility.available_beds
           const full = hospital && available <= 0
           const destination = layerMode === 'infra' && highlightedPath.at(-1) === facility.facility_id
+          const facilityActive = selectedFacilityId === facility.facility_id
           const label = hospital
             ? `${shortLabel(facility.facility_name)} hosp.`
             : facility.facility_type === 'depot' ? 'Depot' : 'PCR lab'
-          const labelOnLeft = pt.x > WIDTH / 2
-          const color = full ? 'var(--chart-red)' : destination ? 'var(--chart-blue)' : 'var(--chart-neutral)'
+          const labelOnLeft = labelSide[facility.facility_id] === 'left'
+          const color = full ? 'var(--chart-red)' : (destination || facilityActive) ? 'var(--chart-blue)' : 'var(--chart-neutral)'
           return (
-            <g key={facility.facility_id} transform={`translate(${pt.x} ${pt.y})`}>
+            <g
+              key={facility.facility_id}
+              transform={`translate(${pt.x} ${pt.y})`}
+              role={onSelectFacility ? 'button' : undefined}
+              tabIndex={onSelectFacility ? 0 : undefined}
+              aria-label={`${facility.facility_name}${hospital ? `, ${available} free beds` : ''}`}
+              aria-pressed={onSelectFacility ? facilityActive : undefined}
+              onClick={onSelectFacility ? () => onSelectFacility(facility.facility_id) : undefined}
+              onKeyDown={onSelectFacility ? (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onSelectFacility(facility.facility_id)
+                }
+              } : undefined}
+              className={cn(onSelectFacility && 'cursor-pointer')}
+            >
               <title>{facility.facility_name}{hospital ? ` · ${available} free beds` : ''}</title>
-              <rect x={-13} y={-13} width={26} height={26} rx={6} fill="var(--card)" stroke={color} strokeWidth={destination ? 3 : 1.75} />
+              {facilityActive && <rect x={-17} y={-17} width={34} height={34} rx={8} fill="none" stroke="var(--chart-blue)" strokeWidth={2} strokeDasharray="3 2" />}
+              <rect x={-13} y={-13} width={26} height={26} rx={6} fill="var(--card)" stroke={color} strokeWidth={destination || facilityActive ? 3 : 1.75} />
               {hospital ? (
                 <path d="M -5 0 H 5 M 0 -5 V 5" stroke={color} strokeWidth={2.5} strokeLinecap="round" />
               ) : facility.facility_type === 'depot' ? (
@@ -201,7 +239,8 @@ export function SpatialCityMap({
                 <path d="M -2 -6 H 2 M -2 -6 V -2 L -5 5 H 5 L 2 -2 V -6 M -3 1 H 3" fill="none" stroke={color} strokeWidth={1.5} />
               )}
               <text x={labelOnLeft ? -18 : 18} y={4} textAnchor={labelOnLeft ? 'end' : 'start'}
-                className="fill-foreground text-[20px] font-heading @[30rem]:text-[13px]">
+                paintOrder="stroke" stroke="var(--city-map-land)" strokeWidth={4} strokeLinejoin="round"
+                className="fill-foreground text-[18px] font-heading @[30rem]:text-[13px]">
                 {label}{full ? ' · Full' : ''}
               </text>
             </g>
@@ -233,8 +272,10 @@ export function SpatialCityMap({
               <circle r={26} fill="transparent" />
               {active && <circle r={14} fill="var(--card)" stroke="var(--chart-blue)" strokeWidth={2} />}
               <circle r={active ? 8 : 7} fill={color} stroke="var(--card)" strokeWidth={2} />
-              <text y={31} textAnchor="middle" className="fill-foreground text-[25px] font-heading @[30rem]:text-[15px]">{name}</text>
-              {sublabel && <text y={54} textAnchor="middle" className="fill-muted-foreground text-[19px] font-label @[30rem]:text-[12px]">{sublabel}</text>}
+              <text y={30} textAnchor="middle" paintOrder="stroke" stroke="var(--city-map-land)" strokeWidth={4} strokeLinejoin="round"
+                className="fill-foreground text-[22px] font-heading @[30rem]:text-[15px]">{name}</text>
+              {sublabel && <text y={50} textAnchor="middle" paintOrder="stroke" stroke="var(--city-map-land)" strokeWidth={4} strokeLinejoin="round"
+                className="fill-muted-foreground text-[17px] font-label @[30rem]:text-[12px]">{sublabel}</text>}
             </g>
           )
         })}

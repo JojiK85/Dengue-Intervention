@@ -98,8 +98,19 @@ def test_allocation_exposes_targets_and_distinguishes_reachable_beds_from_budget
     result = DengueResourceAllocator(city).allocate_resources(
         zone_risks={ward: "RED"}, total_beds=80, total_kits=20, vehicles=0,
     )
-    assert result.requirements[ward] == {"teams": 1, "kits": 75, "beds": 15, "vehicles": 1, "spraying_units": 1}
+    assert result.requirements[ward] == {"teams": 1, "kits": 95, "beds": 15, "vehicles": 1, "spraying_units": 1}
     assert result.allocation[ward]["beds"] == result.allocation[ward]["vehicles"] == 0
     assert any("no free beds reachable" in reason for reason in result.conflicts)
     assert any("vehicle limit" in reason for reason in result.conflicts)
     assert not any("citywide allocation budget" in reason for reason in result.conflicts)
+
+
+def test_allocation_scales_kits_with_caseload_and_uses_facility_inventory():
+    city = CityState()
+    ward = "ZONE_NORTH"
+    city.zone_snapshots[ward].confirmed_cases = 65
+    city.zone_snapshots[ward].estimated_true_cases = 240
+    result = DengueResourceAllocator(city).allocate_resources(zone_risks={ward: "RED"})
+    assert result.requirements[ward]["kits"] == 360
+    assert result.allocation[ward]["kits"] == 360
+    assert sum(row["kits"] for row in result.allocation.values()) <= 1900

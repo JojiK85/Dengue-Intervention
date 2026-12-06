@@ -7,7 +7,7 @@ from src.module1_search import SearchEvaluator
 from src.module1_csp import DengueResourceAllocator, AllocationResult
 from src.module2_planning import InterventionPlanner, OnlineExecutionMonitor
 from src.module3_uncertainty import ZoneRiskEstimator
-from src.rl import TabularRLAgent, train_q_learning_and_sarsa
+from src.rl import TabularRLAgent, evaluate_all_policies, train_q_learning_and_sarsa
 from src.rl.dengue_env import encode_ward_state
 from src.agents import CoordinatorAgent
 
@@ -83,8 +83,11 @@ class AdaptiveDengueCoordinator:
         if rl_agent is not None:
             self.rl_agent = rl_agent
         else:
-            rl_bundle = train_q_learning_and_sarsa(episodes=150)
-            self.rl_agent = rl_bundle["q_agent"]
+            rl_bundle = train_q_learning_and_sarsa()
+            bench = evaluate_all_policies(rl_bundle["q_agent"], rl_bundle["sarsa_agent"], save_artifacts=False)
+            scores = dict(zip(bench["policy"], bench["mean_reward"]))
+            best_key = "sarsa_agent" if scores.get("SARSA (Trained)", float("-inf")) > scores.get("Q-Learning (Trained)", float("-inf")) else "q_agent"
+            self.rl_agent = rl_bundle[best_key]
         self.multi_agent_coordinator = CoordinatorAgent()
 
     def _snapshot_to_rl_state(self, snap: Any, recent_action: Optional[str] = None) -> tuple:
@@ -102,6 +105,7 @@ class AdaptiveDengueCoordinator:
         ward_overrides: Optional[Dict[str, Dict[str, Any]]] = None,
         recent_interventions: Optional[Dict[str, str]] = None,
         use_gemini: bool = False,
+        refine_advisories: bool = True,
         save_artifacts: bool = True,
     ) -> Dict[str, Any]:
         self.city_state.apply_daily_observations(day)
@@ -163,7 +167,7 @@ class AdaptiveDengueCoordinator:
         csp_result: AllocationResult = self.csp_allocator.allocate_resources(
             zone_risks=zone_risks,
             available_teams=avail_teams,
-            total_kits=budgets.get("kits", 350),
+            total_kits=budgets.get("kits"),
             total_beds=budgets.get("beds", 80),
             vehicles=budgets.get("vehicles", 5),
             spraying_units=budgets.get("spraying_units"),
@@ -178,12 +182,39 @@ class AdaptiveDengueCoordinator:
                 self.city_state.zone_snapshots[zid].teams_active = alloc.get("teams", 0)
                 self.city_state.zone_snapshots[zid].kits_remaining = alloc.get("kits", 0)
 
-        ward_routes = {zid: self.search_evaluator.route_patient_to_best_hospital(
-            zid, min_beds_required=REFERRAL_BEDS_REQUIRED)
-                       for zid in self.city_state.get_zone_ids()}
-        for zid, route in ward_routes.items():
-            if route.get("available_beds", 0) < REFERRAL_BEDS_REQUIRED:
-                ward_routes[zid] = {"origin_zone": zid, "error": route.get("error", "No eligible hospital has enough beds.")}
+        hospital_ids = self.city_state.get_hospital_ids()
+        base_hospital_beds = {
+            hid: int(self.city_state.infra_graph.nodes[hid].get("available_beds", 0))
+            for hid in hospital_ids
+        }
+        reserved_by_hospital: Dict[str, int] = {}
+        for alloc in csp_result.allocation.values():
+            for hid, count in alloc.get("hospital_beds", {}).items():
+                reserved_by_hospital[hid] = reserved_by_hospital.get(hid, 0) + int(count)
+
+        ward_routes: Dict[str, Dict[str, Any]] = {}
+        try:
+            for zid in self.city_state.get_zone_ids():
+                ward_reserved = csp_result.allocation.get(zid, {}).get("hospital_beds", {})
+                effective_beds = {
+                    hid: max(0, base_hospital_beds[hid] - reserved_by_hospital.get(hid, 0)) + int(ward_reserved.get(hid, 0))
+                    for hid in hospital_ids
+                }
+                if not any(beds_cnt >= REFERRAL_BEDS_REQUIRED for beds_cnt in effective_beds.values()):
+                    effective_beds = base_hospital_beds
+                for hid in hospital_ids:
+                    self.city_state.infra_graph.nodes[hid]["available_beds"] = effective_beds[hid]
+                route = self.search_evaluator.route_patient_to_best_hospital(
+                    zid, min_beds_required=REFERRAL_BEDS_REQUIRED)
+                if route.get("available_beds", 0) < REFERRAL_BEDS_REQUIRED:
+                    route = {
+                        "origin_zone": zid,
+                        "error": "All reachable hospital beds are reserved by CSP for higher-priority wards.",
+                    }
+                ward_routes[zid] = route
+        finally:
+            for hid, beds_val in base_hospital_beds.items():
+                self.city_state.infra_graph.nodes[hid]["available_beds"] = beds_val
         routing_actions = [ward_routes[zid] for zid, risk in zone_risks.items() if risk in {"RED", "ORANGE"}]
 
         goals_by_zone = {}
@@ -274,6 +305,7 @@ class AdaptiveDengueCoordinator:
             parsed_reports=parsed_reports,
             ward_routes=ward_routes,
             use_gemini=use_gemini,
+            refine_advisories=refine_advisories,
             feasible_actions=feasible_actions,
         )
 
@@ -293,6 +325,12 @@ class AdaptiveDengueCoordinator:
         report_addendum.append(f"- **Field review:** {sum(report.needs_verification for report in parsed_reports)} "
                                 "report(s) flagged for verification. Proposals require human review.")
         sitrep_text = generate_deterministic_sitrep(self.city_state, day, csp_result.status, critical_path)
+        if ma_plan.engine_mode == "gemini_refined" and ma_plan.executive_brief:
+            sitrep_text = sitrep_text.replace(
+                "---\n### 1. Epidemiological Summary",
+                f"---\n### Executive Summary (Gemini)\n{ma_plan.executive_brief}\n\n### 1. Epidemiological Summary",
+                1,
+            )
         sitrep_text += "\n".join(["", *report_addendum])
 
         daily_summary = {
